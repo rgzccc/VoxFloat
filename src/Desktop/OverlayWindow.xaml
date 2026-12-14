@@ -1,0 +1,21 @@
+<Window x:Class="VoxFloat.Desktop.OverlayWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:VoxFloat.Captions"
+        Title="浮言字幕" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
+        WindowStyle="None" ResizeMode="NoResize" Background="Transparent" AllowsTransparency="True"
+        FontFamily="Segoe UI, Microsoft YaHei UI" UseLayoutRounding="True" Width="1060" Height="280">
+  <Grid>
+    <c:CaptionSurface x:Name="Live" IsHitTestVisible="False"/>
+    <Border x:Name="Handle" Visibility="Collapsed" CornerRadius="12" Background="#3B171933"
+            BorderThickness="1" BorderBrush="#BFCAD2FA" MouseLeftButtonDown="Drag" Cursor="SizeAll">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Border Background="#EF1D2045" CornerRadius="14" Padding="15,8">
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource Icon}" Stroke="White" Data="M12 2 V22 M2 12 H22 M9 5 L12 2 15 5 M9 19 L12 22 15 19 M5 9 L2 12 5 15 M19 9 L22 12 19 15"/>
+            <TextBlock Text="拖动到字幕位置" Foreground="White" FontSize="15" Margin="11,0,19,0" VerticalAlignment="Center"/>
+            <Button Content="重置" Foreground="#CBD2FF" Margin="0,0,7,0" Click="Restore" Cursor="Hand"/>
+            <Button Content="完成" Background="{StaticResource Indigo}" Foreground="White" Click="Done" Padding="16,6" Cursor="Hand"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

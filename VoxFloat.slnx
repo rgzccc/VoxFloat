@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/VoxFloat.csproj" />
+  <Project Path="tests/VoxFloat.Checks.csproj" />
+</Solution>

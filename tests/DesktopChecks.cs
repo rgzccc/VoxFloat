@@ -1,0 +1,69 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using VoxFloat;
+using VoxFloat.Audio;
+using VoxFloat.Desktop;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+
+internal static class DesktopChecks
+{
+    [DllImport("user32.dll")] private static extern int GetWindowLong(nint hwnd, int index);
+    static void Check(bool valid, string message)
+    {
+        if (!valid) throw new Exception(message);
+    }
+    public static void Run()
+    {
+        // No StartRecording here. Only query the available endpoint formats.
+        foreach (bool loopback in new[] { false, true })
+        {
+            var sources = DeviceEntry.Get(loopback);
+            Console.WriteLine($"{(loopback ? "Render" : "Capture")} endpoints: {sources.Count - 1}");
+            if (sources.Count == 1) continue;
+            using var devices = new MMDeviceEnumerator();
+            using var device = new Source(loopback,"").Open(devices);
+            using WasapiCapture recorder = loopback ? new WasapiLoopbackCapture(device) : new WasapiCapture(device, false, 60);
+            Console.WriteLine($"Mix format: {recorder.WaveFormat}");
+            _ = new MonoConverter(recorder.WaveFormat);
+        }
+
+        var app = new App();
+        app.InitializeComponent();
+        var main = new MainWindow { Left = -10000, Top = -10000, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false };
+        main.Show();
+        main.UpdateLayout();
+        var root = (FrameworkElement)main.FindName("Root");
+        var overlay = app.Windows.OfType<OverlayWindow>().Single();
+        var handle = new WindowInteropHelper(overlay).Handle;
+        bool PassThrough() => (GetWindowLong(handle, -20) & 0x08000020) == 0x08000020;
+        var demo = (Button)main.FindName("DemoButton");
+        demo.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        overlay.UpdateLayout();
+        Check(overlay.IsVisible && PassThrough() && overlay.Topmost, "overlay topmost, non-activating and click-through");
+        Check(overlay.Live.HasText, "no desktop preview");
+        double birth = overlay.Live.Scene.Phrases.Single().Letters[0].Birth;
+        Console.WriteLine($"First letter {birth:0.00}s");
+        overlay.Live.Frame(birth + 1.2);
+        VisualChecks.Save(overlay.Live, "overlay");
+        Check(new System.IO.FileInfo(".work/screens/overlay.png").Length > 3000, "empty desktop render");
+        overlay.SetVisibility(false);
+        Check(!overlay.IsVisible, "hide without stopping");
+        overlay.SetVisibility(true);
+        overlay.TogglePlacement();
+        Check(!PassThrough() && overlay.IsVisible, "interactive placement");
+        overlay.TogglePlacement();
+        Check(PassThrough(), "lock placement");
+        overlay.Live.Clear();
+        overlay.UpdateVisibility();
+        Check(!overlay.IsVisible, "empty overlay visible");
+        ((Button)main.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(((StackPanel)main.FindName("Shortcuts")).Children.Count == 4, "hotkeys not constructed");
+        VisualChecks.Save(root, "native-options");
+        Console.WriteLine("PASS: native window lifecycle, topmost, visibility, placement, click-through, tray and hotkey setup");
+        app.Shutdown();
+    }
+}

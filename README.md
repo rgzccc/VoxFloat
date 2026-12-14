@@ -1,5 +1,67 @@
 # 浮言 VoxFloat
 
-Windows 桌面实时字幕，支持本地中英文语音识别、麦克风和系统音频。
+Windows x64 本地实时语音字幕。选麦克风或系统播放设备，按 **Ctrl + Alt + S** 开始或停止中英转写。支持普通字幕与逐字立体动效。没有翻译、云端识别或账号系统。
 
-当前原型在 [develop](https://github.com/rgzccc/VoxFloat/tree/develop) 分支。查看[源码、动效演示与构建说明](https://github.com/rgzccc/VoxFloat/blob/develop/README.md)。
+![浮言主窗口](docs/main.png)
+
+## 直接使用
+
+打开 `dist/VoxFloat/VoxFloat.exe` 或先完整解压发行包。需要 .NET 10 Desktop Runtime x64，启动时不需要联网。先点「桌面试播」确认位置和动效，再点「调整位置」拖动。正常显示时字幕不会拦截鼠标。主窗口右上角可查看本次识别记录和偏好设置。
+
+| 快捷键 | 操作 |
+| --- | --- |
+| Ctrl + Alt + S | 开始或停止识别 |
+| Ctrl + Alt + H | 隐藏或显示桌面文字，继续采集 |
+| Ctrl + Alt + L | 解锁或锁定字幕位置 |
+| Ctrl + Alt + C | 清空屏幕上的文字，不清除本次记录 |
+
+默认关闭窗口会收到系统托盘。左键托盘图标恢复，右键可停止识别或退出。快捷键冲突会在偏好设置中标注。显示器和位置、两种音源的设备选择、样式等保存在 `%LOCALAPPDATA%\VoxFloat\settings.json`。音频仅在识别过程中短暂保存在内存中。最多 100 条已确认文本可在本次运行内复制或清空，退出不写盘。
+
+## 动效与阅读
+
+![灵动 3D 实际渲染](docs/motion.gif)
+
+- 每批识别结果按 Unicode 文本元素比较，复用未变的前缀和后缀。修正字继承原来入场的时间，新增字从带有倾角和透视的近景回落。连续英语字母使用更短的入场间隔。
+- 只有确认结果可以安排退场。最早退场时刻为「确认时间」与「最后一个字落位时间」的较晚值，再加上停留时长，默认 2.2 秒，可在 0.8 到 5 秒之间调整。连续讲话时会保留最近两行，较早内容会卷出可视区。
+- 灵动模式使用逐字旋转、透视缩放、厚边和抛物线散落。经典模式直接出字、淡出。两个模式支持三款系统字体、五种字色与可选深色底板。
+- 使用 WPF 绘图和字形位图缓存，动画过程中目标约 60 帧。静止时停掉逐帧更新或等到下一次退场。节能模式目标 30 帧，下一次启动识别后使用单线程。
+
+## 识别与性能
+
+- NAudio 以 WASAPI 共享模式采集，系统声音走 loopback。选「跟随系统默认设备」时定期检测输出或输入设备变动。指定设备断开后如有提示，可停止、刷新再选。一次只用一个来源。
+- 捕获线程将多声道混合为单声道，连续重采样到 16 kHz，通过有界队列交给后台推理。启动时先开始缓存，再加载并校验模型，避免丢失开场语音。若播放器暂停导致系统不再发音频包，补送静音使最后一句正常确认。停止时排空队列并释放模型。
+- 采用 sherpa-onnx 流式中英 Zipformer，INT8 编码器搭配 FP32 解码器、连接层。本机小样对比中，全 INT8 组合会产生较多中文重复字。默认两个 CPU 推理线程，识别不需要 CUDA，Windows 仍可用 GPU 合成画面。
+- 开发机一次双线程样音测试中，60.02 秒音频共耗时 6.14 秒，模型加载另计约 2.15 秒。命令行测试进程峰值工作集约 317 MiB，不含 WPF 主界面。48 kHz 双声道实时模拟输入测试中，从冷启动到首段文本约 2.15 秒。另一次模型已加载时的首段文本约 0.46 秒。测试样音只做功能验证，不能代表所有设备、说话人和场景。
+- 主要针对普通话和英语。没有额外的标点恢复或说话人分离。背景音乐、重叠语音、专名与中英混说仍可能误识别。系统声音包含所选播放设备上的混音。受保护的音频、独占设备和独占全屏窗口可能限制捕获或覆盖，优先使用共享音频与无边框窗口。
+
+## 从源码构建
+
+使用 Windows、PowerShell 7、.NET 10 SDK，首次还原依赖和获取模型需要网络。模型和构建输出不纳入源码。
+
+```powershell
+.\scripts\GetModel.ps1
+dotnet restore VoxFloat.slnx
+dotnet build VoxFloat.slnx -c Release --no-restore
+.\scripts\Publish.ps1 -NoRestore -Zip
+```
+
+脚本从 sherpa-onnx 官方发布页下载约 511 MB 的原始包，核对 SHA-256，提取所需权重、词表和测试音频。模型所在的 `models` 不应单独移动。发布脚本生成 `dist/VoxFloat`，可选同时生成 ZIP。
+
+## 验证
+
+在仓库根目录运行。持续时间测试用公开 WAV 和可选的 Windows 本地合成语音，不要求说话，也不录音。
+
+```powershell
+.\scripts\TestVoices.ps1  # 可选，需要 Windows 中英文 SAPI 语音
+$check = '.\tests\bin\Release\net10.0-windows\win-x64\VoxFloat.Checks.exe'
+& $check --unit       # 文本修订、换行、时间和声道采样
+& $check              # 双线程中英样音
+& $check --eco        # 单线程
+& $check --pipeline   # 真实时间发包、延迟确认与停止收尾
+& $check --ui         # 屏幕外渲染主界面并更新 docs 的图片
+& $check --desktop    # 检查设备格式、桌面窗口样式和定位，短暂显示演示字幕
+```
+
+源码入口为 [MainWindow.xaml](src/MainWindow.xaml) 和 [MainWindow.xaml.cs](src/MainWindow.xaml.cs)。[Audio](src/Audio) 管理音源与识别，[Captions](src/Captions) 管理时间与绘制，[Desktop](src/Desktop) 管理透明窗口、快捷键和托盘。
+
+[第三方说明](THIRD-PARTY.md) 记录模型、依赖和动效参考来源。本项目暂未为原创源码指定公开发布许可。

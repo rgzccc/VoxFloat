@@ -1,0 +1,95 @@
+using System.IO;
+using System.Diagnostics;
+using NAudio.Wave;
+using VoxFloat.Audio;
+
+// Exercise the same event, queue, silence and shutdown path as WASAPI, without recording the user.
+internal sealed class SyntheticInput(string file, Action complete) : IWaveIn
+{
+    public WaveFormat WaveFormat { get; set; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+    public event EventHandler<WaveInEventArgs>? DataAvailable;
+    public event EventHandler<StoppedEventArgs>? RecordingStopped;
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _task;
+    public void StartRecording()
+    {
+        _task = Task.Run(async () =>
+        {
+            Exception? error = null;
+            try
+            {
+                using var reader = new WaveFileReader(file);
+                float[] wave = new float[reader.SampleCount];
+                int n = reader.ToSampleProvider().Read(wave, 0, wave.Length);
+                if (reader.WaveFormat.SampleRate != 16000 || reader.WaveFormat.Channels != 1)
+                    throw new InvalidDataException("16 kHz mono fixture expected");
+                var clock = Stopwatch.StartNew();
+                for (int i = 0; i < n && !_stop.IsCancellationRequested; i += 800)
+                {
+                    var frames = Math.Min(n-i, 800);
+                    var packet = new float[frames * 6];
+                    for (int j = 0; j < packet.Length; j++) packet[j] = wave[i + j / 6];
+                    var raw = new byte[packet.Length * sizeof(float)];
+                    Buffer.BlockCopy(packet, 0, raw, 0, raw.Length);
+                    DataAvailable?.Invoke(this, new WaveInEventArgs(raw, raw.Length));
+                    var ms = (i+frames) / 16 - (int)clock.ElapsedMilliseconds;
+                    if (ms > 0) await Task.Delay(ms);
+                }
+                complete();
+                // Simulate a paused player: no further data, no signal of end of utterance.
+                await Task.Delay(Timeout.Infinite, _stop.Token);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { error = e; }
+            finally { RecordingStopped?.Invoke(this, new StoppedEventArgs(error)); }
+        });
+    }
+    public void StopRecording() => _stop.Cancel();
+    public void Dispose()
+    {
+        StopRecording();
+        _task?.Wait();
+        _stop.Dispose();
+    }
+}
+
+internal static class PipelineChecks
+{
+    internal static void Run()
+    {
+        var file = File.Exists(".work/voices/zh.wav") ? ".work/voices/zh.wav" : "models/test_wavs/2.wav";
+        var sw = new Stopwatch();
+        var events = new List<Transcript>();
+        double first = 0, paused = 0, lastFinal = 0;
+        using var end = new CancellationTokenSource();
+        void Publish(Transcript t)
+        {
+            if (events.Count == 0) first = sw.Elapsed.TotalSeconds;
+            events.Add(t);
+            if (t.Final) lastFinal = sw.Elapsed.TotalSeconds;
+        }
+        var pending = new Lazy<SpeechDecoder>(() => new SpeechDecoder(2, Publish));
+        var session = new LiveSession(new Source(true, ""), 2, Publish, _ => sw.Start());
+        using var source = new SyntheticInput(file, () =>
+        {
+            paused = sw.Elapsed.TotalSeconds;
+            end.CancelAfter(2500);
+        });
+        end.CancelAfter(TimeSpan.FromSeconds(20));
+        session.Pump(source, "fixture", pending, end.Token, () => false);
+        using var decoder = pending.Value;
+        if (events.Count < 2 || !events.Last().Final || lastFinal <= 0 || session.Level <= 0)
+            throw new Exception("Endpoint or meter failed");
+        Console.WriteLine($"PASS: 48 kHz stereo through live queue, first text {first:f2}s, final {lastFinal:f2}s, sound ended at {paused:f2}s");
+        Console.WriteLine(string.Join(" / ", events.Where(t => t.Final).Select(t => t.Text)));
+        // An immediate stop with no trailing silence must still return the last phrase.
+        events.Clear();
+        using var reader = new WaveFileReader(file);
+        float[] pcm = new float[reader.SampleCount];
+        int read = reader.ToSampleProvider().Read(pcm, 0, pcm.Length);
+        foreach(var part in pcm.Take(read).Chunk(1600)) decoder.Feed(part);
+        decoder.Finish();
+        if (events.Count == 0 || !events.Last().Final) throw new Exception("Tail lost at stop");
+        Console.WriteLine("PASS: stop drains pending speech");
+    }
+}

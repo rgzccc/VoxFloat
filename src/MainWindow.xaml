@@ -1,0 +1,218 @@
+<Window x:Class="VoxFloat.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="clr-namespace:VoxFloat.Captions" xmlns:v="clr-namespace:VoxFloat.Views"
+    Title="浮言 · VoxFloat" Icon="Assets/VoxFloat.ico" Width="862" Height="668"
+    ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" Background="White"
+    Foreground="{StaticResource Ink}" FontSize="14" FontFamily="Segoe UI, Microsoft YaHei UI"
+    UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" PreviewKeyDown="OnKeys">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="0" GlassFrameThickness="0" ResizeBorderThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
+  <Grid x:Name="Root" Background="White">
+    <Grid x:Name="Workspace">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="68"/><RowDefinition Height="*"/><RowDefinition Height="227"/><RowDefinition Height="89"/>
+      </Grid.RowDefinitions>
+      <Grid Background="Transparent" MouseLeftButtonDown="MoveWindow" Margin="25,0,14,0">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
+          <Viewbox Width="32" Height="32">
+            <Grid Width="100" Height="100">
+              <Border CornerRadius="26">
+                <Border.Background><LinearGradientBrush StartPoint=".2,0" EndPoint=".8,1"><GradientStop Color="#44A6FF" Offset="0"/><GradientStop Color="#5532EC" Offset="1"/></LinearGradientBrush></Border.Background>
+              </Border>
+              <Path Data="M21 47 V56 M36 32 V65 M51 43 V76 M66 23 V56" Stroke="White" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              <Path Data="M81 35 V44" Stroke="#80F8F2" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Grid>
+          </Viewbox>
+          <TextBlock Text="浮言" FontSize="19" FontWeight="Bold" Margin="10,-1,0,0" VerticalAlignment="Center"/>
+          <TextBlock Text="VoxFloat" FontSize="16" FontWeight="SemiBold" Foreground="#65718D" Margin="8,1,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="HistoryButton" Style="{StaticResource Chrome}" ToolTip="本次记录" AutomationProperties.Name="本次记录" Click="OpenHistory">
+            <Path Style="{StaticResource Icon}" Data="M2 11 A9 9 0 1 1 4 18 M2 5 L2 11 8 11 M12 6 V12 L16 14"/>
+          </Button>
+          <Button x:Name="SettingsButton" Style="{StaticResource Chrome}" ToolTip="偏好设置" AutomationProperties.Name="偏好设置" Click="OpenSettings">
+            <Path Style="{StaticResource Icon}" Data="M2 6 H5 M11 6 H22 M2 17 H13 M19 17 H22 M11 6 A3 3 0 1 1 5 6 A3 3 0 1 1 11 6 M19 17 A3 3 0 1 1 13 17 A3 3 0 1 1 19 17"/>
+          </Button>
+          <Rectangle Width="1" Height="16" Fill="{StaticResource Line}" Margin="11,0"/>
+          <Button Style="{StaticResource Chrome}" ToolTip="最小化" AutomationProperties.Name="最小化" Click="MinimizeWindow">
+            <Path Style="{StaticResource Icon}" Width="13" Data="M0 6 H12" StrokeThickness="1.3"/>
+          </Button>
+          <Button Style="{StaticResource Chrome}" ToolTip="关闭窗口" AutomationProperties.Name="关闭窗口" Click="CloseWindow">
+            <Path Style="{StaticResource Icon}" Width="13" Height="13" Data="M1 1 L13 13 M13 1 L1 13" StrokeThickness="1.4"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- This is the same renderer used by the transparent desktop overlay. -->
+      <Grid Grid.Row="1" Margin="25,0" x:Name="Stage" SizeChanged="StageResize">
+        <Grid.Background>
+          <ImageBrush ImageSource="Assets/Dusk.png" Stretch="UniformToFill" AlignmentY="Center"/>
+        </Grid.Background>
+        <Border VerticalAlignment="Bottom" Height="80" IsHitTestVisible="False">
+          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#00192356" Offset="0"/><GradientStop Color="#54111B48" Offset="1"/>
+          </LinearGradientBrush></Border.Background>
+        </Border>
+        <c:CaptionSurface x:Name="Preview" IsHitTestVisible="False"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="16,0,0,15">
+          <Button Style="{StaticResource Glass}" Click="Replay" x:Name="ReplayButton" ToolTip="重播飞入、停留和散落效果">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource Icon}" Width="14" Height="14" Data="M2 10 A9 9 0 1 1 4 18 M2 4 V10 H8" Margin="0,0,7,0"/>
+              <TextBlock Text="重播动画" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Style="{StaticResource Glass}" Click="DesktopDemo" Margin="8,0,0,0" x:Name="DemoButton" ToolTip="将示例字幕显示到桌面">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource Icon}" Width="15" Height="15" Data="M3 3 H21 V16 H3 Z M12 16 V20 M8 20 H16" Margin="0,0,7,0"/>
+              <TextBlock Text="桌面试播" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Style="{StaticResource Glass}" Click="HideCaptions" x:Name="ToggleVisibility" Visibility="Collapsed">
+            <TextBlock x:Name="VisibleLabel" Text="隐藏桌面字幕"/>
+          </Button>
+        </StackPanel>
+        <Button Style="{StaticResource Glass}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,15" Click="PlaceCaptions">
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource Icon}" Width="15" Height="15" Data="M12 2 V22 M2 12 H22 M9 5 L12 2 15 5 M9 19 L12 22 15 19 M5 9 L2 12 5 15 M19 9 L22 12 19 15" Margin="0,0,7,0"/>
+            <TextBlock Text="调整位置" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <Grid Grid.Row="2" Margin="29,22,29,20">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="51"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Rectangle Grid.Column="1" Fill="{StaticResource Line}" Width="1" Margin="0,6"/>
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="27"/><RowDefinition Height="12"/><RowDefinition Height="45"/><RowDefinition Height="16"/><RowDefinition Height="40"/><RowDefinition/><RowDefinition Height="28"/></Grid.RowDefinitions>
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource Icon}" Stroke="{StaticResource Accent}" StrokeThickness="1.95" Data="M2 10 V14 M7 6 V18 M12 2 V22 M17 7 V17 M22 10 V14" Margin="0,0,9,0"/>
+            <TextBlock Text="音频来源" Style="{StaticResource Heading}"/>
+          </StackPanel>
+          <Button x:Name="RefreshButton" HorizontalAlignment="Right" ToolTip="刷新音频设备" AutomationProperties.Name="刷新音频设备" Padding="6,2" Click="RefreshDevices">
+            <Path Style="{StaticResource Icon}" Width="15" Height="15" Data="M3 11 A9 9 0 0 1 19 6 L21 9 M21 4 V9 H16 M21 13 A9 9 0 0 1 5 18 L3 15 M3 20 V15 H8"/>
+          </Button>
+          <Border x:Name="Sources" Grid.Row="2" Style="{StaticResource SegmentBox}">
+            <UniformGrid Columns="2">
+              <RadioButton x:Name="Microphone" GroupName="source" Checked="ChangeSource">
+                <StackPanel Orientation="Horizontal">
+                  <Path Style="{StaticResource Icon}" Height="16" Width="16" Data="M8 6 A4 4 0 0 1 16 6 V12 A4 4 0 0 1 8 12 Z M4 11 A8 8 0 0 0 20 11 M12 19 V22 M9 22 H15" Margin="0,0,7,0"/>
+                  <TextBlock Text="麦克风"/>
+                </StackPanel>
+              </RadioButton>
+              <RadioButton x:Name="SystemSound" GroupName="source" Checked="ChangeSource">
+                <StackPanel Orientation="Horizontal">
+                  <Path Style="{StaticResource Icon}" Height="17" Width="17" Data="M2 9 H6 L12 4 V20 L6 15 H2 Z M16 8 Q20 12 16 16 M19 5 Q26 12 19 19" Margin="0,0,7,0"/>
+                  <TextBlock Text="系统声音"/>
+                </StackPanel>
+              </RadioButton>
+            </UniformGrid>
+          </Border>
+          <ComboBox x:Name="Device" Grid.Row="4" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="DeviceChosen" AutomationProperties.Name="音频设备"/>
+          <Grid Grid.Row="6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="65"/><ColumnDefinition/><ColumnDefinition Width="58"/></Grid.ColumnDefinitions>
+            <TextBlock Text="输入电平" Style="{StaticResource Label}"/>
+            <v:LevelMeter Grid.Column="1" x:Name="Meter" VerticalAlignment="Center" Height="14"/>
+            <TextBlock Grid.Column="2" Text="−∞ dB" FontSize="12" Foreground="{StaticResource Muted}" x:Name="Decibels" Style="{StaticResource Value}"/>
+          </Grid>
+        </Grid>
+
+        <Grid Grid.Column="2">
+          <Grid.RowDefinitions><RowDefinition Height="27"/><RowDefinition Height="12"/><RowDefinition Height="45"/><RowDefinition Height="18"/><RowDefinition Height="34"/><RowDefinition/><RowDefinition Height="28"/></Grid.RowDefinitions>
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource Icon}" Stroke="{StaticResource Accent}" Data="M3 16 V5 H21 V16 H13 L8 20 V16 Z M7 9 H12 M15 9 H17 M7 12 H10 M13 12 H17" Width="19" Height="19" Margin="0,0,9,0"/>
+            <TextBlock Text="字幕样式" Style="{StaticResource Heading}"/>
+          </StackPanel>
+          <StackPanel x:Name="ColorsRow" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+          <Border Grid.Row="2" Style="{StaticResource SegmentBox}">
+            <UniformGrid Columns="2">
+              <RadioButton x:Name="Classic" GroupName="style" Checked="ChangeStyle">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="Aa" FontFamily="Georgia" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                  <TextBlock Text="经典"/>
+                </StackPanel>
+              </RadioButton>
+              <RadioButton x:Name="Floating" GroupName="style" Checked="ChangeStyle">
+                <StackPanel Orientation="Horizontal">
+                  <Path Style="{StaticResource Icon}" Width="18" Height="18" Data="M9 4 Q10 11 17 12 Q10 13 9 20 Q8 13 1 12 Q8 11 9 4 Z M18 1 V7 M15 4 H21 M19 16 V20 M17 18 H21" Margin="0,0,7,0"/>
+                  <TextBlock Text="灵动 3D"/>
+                </StackPanel>
+              </RadioButton>
+            </UniformGrid>
+          </Border>
+          <TextBlock Grid.Row="4" Text="文字大小" Style="{StaticResource Label}"/>
+          <Slider Grid.Row="4" Margin="78,0,67,0" x:Name="FontSlider" Minimum="24" Maximum="64" TickFrequency="1" ValueChanged="Tune" AutomationProperties.Name="文字大小"/>
+          <TextBlock Grid.Row="4" x:Name="SizeLabel" Style="{StaticResource Value}"/>
+          <TextBlock Grid.Row="6" Text="确认停留" Style="{StaticResource Label}" ToolTip="识别完成且文字落位后，再等待这段时间才退场"/>
+          <Slider Grid.Row="6" Margin="78,0,67,0" x:Name="HoldSlider" Minimum=".8" Maximum="5" TickFrequency=".1" SmallChange=".1" LargeChange=".5" ValueChanged="Tune" AutomationProperties.Name="确认后停留时长"/>
+          <TextBlock Grid.Row="6" x:Name="DelayLabel" Style="{StaticResource Value}"/>
+        </Grid>
+      </Grid>
+
+      <Border Grid.Row="3" Background="#F8F9FD" BorderBrush="#E9ECF5" BorderThickness="0,1,0,0">
+        <Grid Margin="29,0">
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#21B589" Margin="0,0,9,0"/>
+              <TextBlock x:Name="StateLabel" Text="准备就绪" FontSize="14" FontWeight="SemiBold" MaxWidth="492" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <TextBlock x:Name="Detail" Margin="0,5,0,0" Foreground="{StaticResource Muted}" FontSize="12" MaxWidth="504" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+          <Border Width="218" Height="46" CornerRadius="10" HorizontalAlignment="Right" Background="#806572E4">
+            <Border.Effect><DropShadowEffect BlurRadius="13" ShadowDepth="4" Direction="268" Opacity=".24" Color="#3F3ACA"/></Border.Effect>
+          </Border>
+          <Button x:Name="Launch" Width="220" Height="47" HorizontalAlignment="Right" Background="{StaticResource Indigo}" Foreground="White" Click="StartStop">
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Path x:Name="LaunchIcon" Width="13" Height="14" Stretch="Uniform" Fill="White" VerticalAlignment="Center" Data="M1 1 L13 8 L1 15 Z"/>
+              <TextBlock x:Name="LaunchLabel" Text="开始识别" FontSize="15" Margin="10,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Border x:Name="LaunchKeys" CornerRadius="5" Background="#25FFFFFF" Margin="14,0,0,0" Padding="7,3">
+                <TextBlock Text="Ctrl + Alt + S" FontSize="12" Foreground="#F0F1FF"/>
+              </Border>
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <Grid x:Name="Curtain" Background="#650B1230" Visibility="Collapsed" MouseLeftButtonDown="Dismiss">
+      <Border Width="452" Background="White" CornerRadius="18" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="25,21,25,24" MouseLeftButtonDown="BlockDismiss">
+
+        <StackPanel>
+          <Grid Margin="0,0,0,15">
+            <TextBlock x:Name="PanelTitle" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"/>
+            <Button Style="{StaticResource Chrome}" Click="ClosePanel" HorizontalAlignment="Right" AutomationProperties.Name="返回">
+              <Path Style="{StaticResource Icon}" Width="14" Height="14" Data="M1 1 L13 13 M13 1 L1 13"/>
+            </Button>
+          </Grid>
+          <StackPanel x:Name="Options">
+            <Grid Margin="0,2,0,5">
+              <TextBlock VerticalAlignment="Center" Text="字幕字体"/>
+              <ComboBox x:Name="FontsList" Width="183" Height="36" HorizontalAlignment="Right" SelectionChanged="FontChanged"/>
+            </Grid>
+            <CheckBox x:Name="Backplate" Content="深色半透明底板" Click="OptionChanged"/>
+            <CheckBox x:Name="Saver" Content="节能模式 · 30 帧 / 单线程识别" Click="OptionChanged" ToolTip="帧率立即生效，线程数在下次开始识别时生效"/>
+            <CheckBox x:Name="ToTray" Content="关闭窗口时最小化到托盘" Click="OptionChanged"/>
+            <Separator Margin="0,13,0,13" Background="{StaticResource Line}"/>
+            <TextBlock Text="全局快捷键" Style="{StaticResource Heading}" FontSize="15" Margin="0,0,0,9"/>
+            <StackPanel x:Name="Shortcuts"/>
+            <Border Margin="0,14,0,0" CornerRadius="9" Background="#F1F4FC" Padding="13,10">
+              <TextBlock Text="Zipformer 中英双语  ·  混合精度  ·  CPU&#10;音频仅在本机处理，不保存录音。线程数下次识别时生效。" Foreground="#586581" FontSize="12" LineHeight="21"/>
+            </Border>
+          </StackPanel>
+          <StackPanel x:Name="HistoryPanel">
+            <TextBlock Foreground="{StaticResource Muted}" FontSize="13" Text="仅保留最近 100 句已确认字幕，退出后清空。"/>
+            <Border Margin="0,17" Background="#F4F6FA" CornerRadius="10" Padding="13">
+              <TextBox x:Name="LogText" IsReadOnly="True" BorderThickness="0" Background="Transparent" Height="245" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextBlock.LineHeight="24"/>
+            </Border>
+            <Grid>
+              <Button x:Name="ClearLog" Content="清空记录" HorizontalAlignment="Left" Click="EmptyLog"/>
+              <Button x:Name="CopyLog" Content="复制全部" Width="102" Height="38" HorizontalAlignment="Right" Click="CopyHistory" Background="{StaticResource Indigo}" Foreground="White"/>
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

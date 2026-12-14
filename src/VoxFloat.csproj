@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <Version>0.1.0</Version>
+    <Product>浮言 VoxFloat</Product>
+    <Description>实时桌面字幕</Description>
+    <ApplicationIcon>Assets\VoxFloat.ico</ApplicationIcon>
+    <!-- WPF owns DPI awareness. WinForms is used for NotifyIcon only. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SherpaVersion>1.12.39</SherpaVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <!-- Pull the managed assembly without downloading runtimes for every platform. -->
+    <PackageDownload Include="org.k2fsa.sherpa.onnx" Version="[$(SherpaVersion)]" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="$(SherpaVersion)" />
+    <Reference Include="sherpa-onnx">
+      <HintPath>$(NuGetPackageRoot)\org.k2fsa.sherpa.onnx\$(SherpaVersion)\lib\net10.0\sherpa-onnx.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Resource Include="Assets\VoxFloat.ico;Assets\Dusk.png" />
+    <Content Include="..\models\encoder-epoch-99-avg-1.int8.onnx;..\models\decoder-epoch-99-avg-1.onnx;..\models\joiner-epoch-99-avg-1.onnx;..\models\tokens.txt" Link="models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
