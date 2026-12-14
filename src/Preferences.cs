@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using VoxFloat.Captions;
 
 namespace VoxFloat;
 
@@ -7,10 +9,15 @@ internal sealed class Preferences
     public bool SystemAudio { get; set; }
     public string InputId { get; set; } = "";
     public string OutputId { get; set; } = "";
-    public bool Animated { get; set; } = true;
-    public int Size { get; set; } = 40;
-    public int Ink { get; set; }
-    public double Hold { get; set; } = 2.2;
+    public string StyleId { get; set; } = "floating";
+    [JsonIgnore]
+    public bool Animated
+    {
+        get => StyleId == "floating";
+        set => StyleId = value ? "floating" : "classic";
+    }
+    public int Size { get; set; } = 42;
+    public double Hold { get; set; } = 1.4;
     public bool Saver { get; set; }
     public int Typeface { get; set; }
     public bool TrayOnClose { get; set; } = true;
@@ -18,37 +25,108 @@ internal sealed class Preferences
     public string Monitor { get; set; } = "";
     public double X { get; set; } = 0.5;
     public double Y { get; set; } = 0.78;
-    [System.Text.Json.Serialization.JsonIgnore]
+
+    public int MaxChars { get; set; } = 18;
+    public double PauseSeconds { get; set; } = .65;
+    public double MaxSeconds { get; set; } = 6;
+    public bool Intonation { get; set; } = true;
+    public bool Accurate { get; set; } = true;
+
+    public string Corrections { get; set; } = "";
+
+    public string FillMode { get; set; } = "vertical";
+    public string PrimaryColor { get; set; } = "#ED499E";
+    public string SecondaryColor { get; set; } = "#36E4DC";
+    public string OutlineColor { get; set; } = "#FFFFFF";
+    public double Blend { get; set; } = .85;
+    public double OutlineWidth { get; set; } = 1.2;
+    public bool LightFace { get; set; } = true;
+
+    public double Spread { get; set; } = 1;
+    public double BurstSpeed { get; set; } = 1;
+    public double Gravity { get; set; } = 1;
+    public bool FollowMouse { get; set; }
+
+    [JsonIgnore]
     public string ActiveDevice
     {
         get => SystemAudio ? OutputId : InputId;
         set { if (SystemAudio) OutputId = value; else InputId = value; }
     }
 
-    private static string FileName => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxFloat", "settings.json");
+    private static string Folder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxFloat");
+    private static string FileName => Path.Combine(Folder, "settings-v2.json");
 
     public static Preferences Load()
     {
         try
         {
-            var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new();
+            var file = File.Exists(FileName) ? FileName : Path.Combine(Folder, "settings.json");
+            return Parse(File.ReadAllText(file));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    internal static bool ValidHex(string? s) => s is { Length: 7 } && s[0] == '#' &&
+        s.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") == -1;
+
+    internal static Preferences Parse(string json)
+    {
+        try
+        {
+            var p = JsonSerializer.Deserialize<Preferences>(json) ?? new();
+            using var doc = JsonDocument.Parse(json);
+            var defaults = new Preferences();
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                !doc.RootElement.TryGetProperty(nameof(FillMode), out _) &&
+                doc.RootElement.TryGetProperty("Ink", out var legacy) && legacy.ValueKind == JsonValueKind.Number &&
+                legacy.TryGetInt32(out int index))
+            {
+                string[] palette = ["#FFFFFF", "#FFE4A3", "#FFBFD9", "#A3F1FF", "#D8C4FF"];
+                p.PrimaryColor = palette[Math.Clamp(index, 0, palette.Length - 1)];
+                p.FillMode = "solid";
+                p.OutlineColor = "#222139";
+                p.OutlineWidth = 2;
+                p.LightFace = false;
+            }
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                !doc.RootElement.TryGetProperty(nameof(StyleId), out _) &&
+                doc.RootElement.TryGetProperty(nameof(Animated), out var animation) &&
+                animation.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                p.Animated = animation.GetBoolean();
+            if (!CaptionStyle.IsKnown(p.StyleId)) p.StyleId = defaults.StyleId;
+            if (p.FillMode is not ("solid" or "vertical" or "horizontal")) p.FillMode = defaults.FillMode;
+            if (!ValidHex(p.PrimaryColor)) p.PrimaryColor = defaults.PrimaryColor;
+            if (!ValidHex(p.SecondaryColor)) p.SecondaryColor = defaults.SecondaryColor;
+            if (!ValidHex(p.OutlineColor)) p.OutlineColor = defaults.OutlineColor;
             p.Size = Math.Clamp(p.Size, 24, 64);
-            p.Hold = Math.Clamp(p.Hold, .8, 5);
-            p.Ink = Math.Clamp(p.Ink, 0, 4);
+            p.Hold = Math.Clamp(p.Hold, .2, 5);
+            p.MaxChars = Math.Clamp(p.MaxChars, 8, 42);
+            p.PauseSeconds = Math.Clamp(p.PauseSeconds, .35, 1.5);
+            p.MaxSeconds = Math.Clamp(p.MaxSeconds, 3, 15);
+            p.Blend = Math.Clamp(p.Blend, 0, 1);
+            p.OutlineWidth = Math.Clamp(p.OutlineWidth, 0, 5);
+            p.Spread = Math.Clamp(p.Spread, .3, 2);
+            p.BurstSpeed = Math.Clamp(p.BurstSpeed, .3, 2);
+            p.Gravity = Math.Clamp(p.Gravity, .3, 2);
             p.Typeface = Math.Clamp(p.Typeface, 0, 2);
+            p.X = Math.Clamp(p.X, 0, 1);
+            p.Y = Math.Clamp(p.Y, 0, 1);
             p.InputId ??= "";
             p.OutputId ??= "";
+            p.Monitor ??= "";
+            if (p.Corrections == null || !WordCorrections.TryParse(p.Corrections, out _, out _)) p.Corrections = "";
             return p;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+        catch (JsonException) { return new(); }
     }
 
     public bool Save()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
+            Directory.CreateDirectory(Folder);
             File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(this));
             File.Move(FileName + ".tmp", FileName, true);
             return true;

@@ -11,13 +11,18 @@ class Program
     {
         Console.OutputEncoding = Encoding.UTF8;
         SceneChecks.Run();
+        StyleChecks.Run();
+        SpeechChecks.Run();
+        PreferenceChecks.Run();
         if (args.Contains("--unit")) return 0;
+        if (args.Contains("--continuous")) { ContinuousChecks.Run(!args.Contains("--fast")); return 0; }
         if (args.Contains("--pipeline")) { PipelineChecks.Run(); return 0; }
         if (args.Contains("--desktop")) { DesktopChecks.Run(); return 0; }
         if (args.Contains("--ui")) { VisualChecks.Run(); return 0; }
         var timer = Stopwatch.StartNew();
         List<Transcript> events = [];
-        using var decoder = new SpeechDecoder(args.Contains("--eco") ? 1 : 2, t => events.Add(t));
+        using var decoder = new SpeechDecoder(args.Contains("--eco") ? 1 : 2, t => events.Add(t),
+            new SpeechOptions(Accurate: !args.Contains("--fast"), MaxSeconds: args.Contains("--short") ? 3 : 6));
         Console.WriteLine($"Load {timer.ElapsedMilliseconds}ms");
         double audio = 0;
         timer.Restart();

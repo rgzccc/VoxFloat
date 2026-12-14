@@ -10,8 +10,7 @@ internal sealed class SpeechDecoder : IDisposable
 {
     private readonly OnlineRecognizer _recognizer;
     private readonly OnlineStream _stream;
-    private readonly Action<Transcript> _publish;
-    private string _partial = "";
+    private readonly SpeechSegmenter _captions;
     private int _silentFrames;
     private bool _finished;
 
@@ -27,9 +26,10 @@ internal sealed class SpeechDecoder : IDisposable
     public static bool Installed => Files.All(f => File.Exists(Model(f.Name)));
     private static string Model(string name) => Path.Combine(AppContext.BaseDirectory, "models", name);
 
-    public SpeechDecoder(int threads, Action<Transcript> publish)
+    public SpeechDecoder(int threads, Action<Transcript> publish, SpeechOptions? options = null)
     {
-        _publish = publish;
+        options ??= new SpeechOptions();
+        _captions = new SpeechSegmenter(options, publish);
         foreach (var file in Files)
         {
             using var data = File.OpenRead(Model(file.Name));
@@ -47,11 +47,14 @@ internal sealed class SpeechDecoder : IDisposable
         config.ModelConfig.Provider = "cpu";
         config.ModelConfig.NumThreads = Math.Clamp(threads, 1, 3);
         config.ModelConfig.Debug = 0;
-        config.DecodingMethod = "greedy_search";
+        config.DecodingMethod = options.Accurate ? "modified_beam_search" : "greedy_search";
+        config.MaxActivePaths = 4;
         config.EnableEndpoint = 1;
         config.Rule1MinTrailingSilence = 2.4f;
-        config.Rule2MinTrailingSilence = 0.82f;
-        config.Rule3MinUtteranceLength = 15;
+        config.Rule2MinTrailingSilence = (float)Math.Clamp(options.PauseSeconds, .35, 1.5);
+        // Normal reading breaks happen in managed code, without resetting the model
+        // mid-word. Bound native state for pathological, uninterrupted streams.
+        config.Rule3MinUtteranceLength = 90;
         _recognizer = new OnlineRecognizer(config);
         _stream = _recognizer.CreateStream();
     }
@@ -59,12 +62,19 @@ internal sealed class SpeechDecoder : IDisposable
     public void Feed(float[] samples)
     {
         if (_finished || samples.Length == 0) return;
+        // Keep acoustic observations aligned with decoding, even during large flushes.
+        if (samples.Length > 1600)
+        {
+            foreach (var chunk in samples.Chunk(1600)) Feed(chunk);
+            return;
+        }
         if (Array.TrueForAll(samples, static f => Math.Abs(f) < 0.00001f))
         {
-            if (_silentFrames >= 48000 && _partial.Length == 0) return;
+            if (_silentFrames >= 48000 && !_captions.HasPending) return;
             _silentFrames += samples.Length;
         }
         else _silentFrames = 0;
+        _captions.Observe(samples);
         _stream.AcceptWaveform(16000, samples);
         Decode();
     }
@@ -74,19 +84,10 @@ internal sealed class SpeechDecoder : IDisposable
         while (_recognizer.IsReady(_stream))
         {
             _recognizer.Decode(_stream);
-            var text = Clean(_recognizer.GetResult(_stream).Text ?? "");
-            if (_recognizer.IsEndpoint(_stream))
-            {
-                if (text.Length > 0) _publish(new(text, true));
-                else if (_partial.Length > 0) _publish(new(_partial, true));
-                _partial = "";
-                _recognizer.Reset(_stream);
-            }
-            else if (text.Length > 0 && text != _partial)
-            {
-                _partial = text;
-                _publish(new(text, false));
-            }
+            var result = _recognizer.GetResult(_stream);
+            bool endpoint = _recognizer.IsEndpoint(_stream);
+            _captions.Update(result.Text ?? "", result.Tokens ?? [], result.Timestamps ?? [], endpoint);
+            if (endpoint) _recognizer.Reset(_stream);
         }
     }
 
@@ -97,10 +98,10 @@ internal sealed class SpeechDecoder : IDisposable
         _stream.AcceptWaveform(16000, new float[12800]);
         _stream.InputFinished();
         Decode();
-        if (_partial.Length != 0) _publish(new(_partial, true));
+        _captions.Finish();
     }
 
-    private static string Clean(string text)
+    internal static string Clean(string text)
     {
         var s = Regex.Replace(text.Trim(), @"(?<=[\u3400-\u9fff]) +(?=[\u3400-\u9fff])", "");
         s = Regex.Replace(s, @"(?<=[a-zA-Z])(?=[\u3400-\u9fff])|(?<=[\u3400-\u9fff])(?=[a-zA-Z])", " ");

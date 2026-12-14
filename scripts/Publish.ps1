@@ -1,8 +1,9 @@
 param([switch]$NoRestore, [switch]$Zip)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$dir = Join-Path $root 'dist\VoxFloat'
 $project = Join-Path $root 'src\VoxFloat.csproj'
+$version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version
+$dir = Join-Path $root "dist\VoxFloat-$version"
 $files = 'encoder-epoch-99-avg-1.int8.onnx','decoder-epoch-99-avg-1.onnx','joiner-epoch-99-avg-1.onnx','tokens.txt'
 foreach ($file in $files) {
     if (!(Test-Path -LiteralPath (Join-Path $root "models\$file"))) {
@@ -26,7 +27,7 @@ foreach ($file in $files) {
     }
 }
 if ($Zip) {
-    $zipPath = Join-Path $root 'dist\VoxFloat-0.1.0-win-x64.zip'
+    $zipPath = Join-Path $root "dist\VoxFloat-$version-win-x64.zip"
     Compress-Archive -LiteralPath $dir -DestinationPath $zipPath -Force -CompressionLevel Fastest
     Get-FileHash -LiteralPath $zipPath
 }

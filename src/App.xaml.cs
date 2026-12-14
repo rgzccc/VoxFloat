@@ -9,8 +9,10 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        _one = new Mutex(true, @"Local\VoxFloat.0.1", out bool first);
-        _activate = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VoxFloat.Show");
+        var version = typeof(App).Assembly.GetName().Version!;
+        var key = $@"Local\VoxFloat.{version.Major}.{version.Minor}";
+        _one = new Mutex(true, key, out bool first);
+        _activate = new EventWaitHandle(false, EventResetMode.AutoReset, key + ".Show");
         if (!first)
         {
             _activate.Set();

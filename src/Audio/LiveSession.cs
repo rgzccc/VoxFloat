@@ -27,7 +27,7 @@ internal record DeviceEntry(string Id, string Name)
     }
 }
 
-internal sealed class LiveSession(Source source, int threads, Action<Transcript> publish, Action<string> started)
+internal sealed class LiveSession(Source source, int threads, Action<Transcript> publish, Action<string> started, SpeechOptions? options = null)
 {
     private float _peak;
     public float Level => Interlocked.Exchange(ref _peak, 0);
@@ -37,7 +37,7 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
     private void Run(CancellationToken stop)
     {
         using var devices = new MMDeviceEnumerator();
-        var decoder = new Lazy<SpeechDecoder>(() => new SpeechDecoder(threads, publish));
+        var decoder = new Lazy<SpeechDecoder>(() => new SpeechDecoder(threads, publish, options));
         try
         {
             while (!stop.IsCancellationRequested)

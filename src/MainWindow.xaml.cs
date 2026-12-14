@@ -1,5 +1,5 @@
 using System.ComponentModel;
-using System.Windows.Shapes;
+using VoxFloat.Views;
 using VoxFloat.Audio;
 using VoxFloat.Captions;
 using VoxFloat.Desktop;
@@ -8,7 +8,9 @@ namespace VoxFloat;
 
 public partial class MainWindow : Window
 {
-    private const string Example = "听，星星在说话。";
+    private string Example => Studio.Visibility == Visibility.Visible && Studio.SpeechSelected
+        ? "嗯——你听见了吗？星星在跟我们说话。"
+        : "听，星星在说话。";
     private const string ReadyText = "中文 / English   ·   本地离线识别";
     private readonly Preferences _prefs;
     private readonly OverlayWindow? _overlay;
@@ -20,7 +22,10 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly bool _snapshot;
     private bool _ready, _syncDevice, _quitting, _allowClose, _trayHinted, _playing;
-    private double _stillAfter;
+    private readonly DispatcherTimer _pointer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private WordCorrections _words = new();
+    private int _overlaySize;
+    private readonly List<Func<bool>> _pendingKeys = [];
     private double _level = -75;
     private string _deviceName = "";
     private LiveSession? _session;
@@ -59,12 +64,14 @@ public partial class MainWindow : Window
         Floating.IsChecked = _prefs.Animated;
         FontSlider.Value = _prefs.Size;
         HoldSlider.Value = _prefs.Hold;
-        FontsList.ItemsSource = new[] { "微软雅黑", "等线", "黑体" };
-        FontsList.SelectedIndex = _prefs.Typeface;
         Saver.IsChecked = _prefs.Saver;
-        Backplate.IsChecked = _prefs.Backplate;
         ToTray.IsChecked = _prefs.TrayOnClose;
-        BuildSwatches();
+        _pointer.Tick += TrackDesktopPointer;
+        Studio.Done += CloseStudio;
+        Studio.Edited += () => { ApplyStyle(); ScheduleSave(); };
+        Studio.PageChanged += RefreshSample;
+        Studio.PreviewExit += TryExit;
+        Studio.OpenWords += OpenWords;
         IdleStatus();
         ListDevices();
         _ready = true;
@@ -88,6 +95,7 @@ public partial class MainWindow : Window
         Bind('H', "显示 / 隐藏桌面字幕", ToggleVisible);
         Bind('L', "调整 / 锁定位置", Placement);
         Bind('C', "清除屏幕字幕", ClearAll);
+        Activated += (_, _) => _pendingKeys.RemoveAll(retry => retry());
     }
 
     private void Bind(char key, string label, Action action)
@@ -95,47 +103,83 @@ public partial class MainWindow : Window
         var registered = _shell!.Bind(key, action);
         var line = new Grid { Height = 29 };
         line.Children.Add(new TextBlock { Text = label, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
-        line.Children.Add(new TextBlock {
+        var description = new TextBlock {
             Text = (registered ? "" : "已占用   ") + $"Ctrl + Alt + {key}",
             FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = (Brush)FindResource(registered ? "Muted" : "Accent")
-        });
+        };
+        line.Children.Add(description);
         Shortcuts.Children.Add(line);
-        if (key == 'S' && !registered) LaunchKeys.Visibility = Visibility.Collapsed;
+        if (registered) return;
+        if (key == 'S') LaunchKeys.Visibility = Visibility.Collapsed;
+        _pendingKeys.Add(() =>
+        {
+            if (!_shell.Bind(key, action)) return false;
+            description.Text = $"Ctrl + Alt + {key}";
+            description.Foreground = (Brush)FindResource("Muted");
+            if (key == 'S') LaunchKeys.Visibility = Visibility.Visible;
+            return true;
+        });
     }
 
-    private void BuildSwatches()
+    private void EditSpeech(object sender, RoutedEventArgs e) => OpenStudio(true);
+    private void EditStyle(object sender, RoutedEventArgs e) => OpenStudio(false);
+
+    private void OpenStudio(bool speech)
     {
-        string[] names = ["月白", "杏黄", "樱粉", "冰蓝", "丁香"];
-        for (int i = 0; i < names.Length; i++)
-        {
-            int color = i;
-            var button = new Button { Width = 26, Height = 26, Padding = new Thickness(0), ToolTip = names[i] };
-            System.Windows.Automation.AutomationProperties.SetName(button, names[i]);
-            var ring = new Border { CornerRadius = new CornerRadius(16), Width = 22, Height = 22,
-                BorderThickness = new Thickness(1.6), Padding = new Thickness(1.3) };
-            ring.Child = new Ellipse { Fill = GlyphCache.ColorBrush(GlyphCache.Palette[i]), StrokeThickness = .8,
-                Stroke = GlyphCache.ColorBrush(i == 0 ? "#BBC3D6" : "#20121B52") };
-            button.Content = ring;
-            button.Click += (_, _) => { _prefs.Ink = color; ApplyStyle(); ScheduleSave(); };
-            ColorsRow.Children.Add(button);
-        }
+        ConsolePanel.Visibility = Footer.Visibility = Visibility.Collapsed;
+        Studio.Open(_prefs, speech, Busy);
+        Studio.Visibility = Visibility.Visible;
+        StudioStop.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
+        RefreshSample();
+    }
+
+    private void CloseStudio()
+    {
+        Studio.Visibility = StudioStop.Visibility = Visibility.Collapsed;
+        ConsolePanel.Visibility = Footer.Visibility = Visibility.Visible;
+        RefreshSample();
+    }
+
+    private void RefreshSample()
+    {
+        if (!Busy && !_playing) ExampleStill(false);
+    }
+
+    private void TryExit()
+    {
+        if (Busy) return;
+        var now = Now;
+        Preview.Clear();
+        _playing = true;
+        Preview.Feed(new(Example, false), now - _prefs.Hold - 1);
+        Preview.Feed(new(Example, true), now - _prefs.Hold);
+        Preview.Frame(now);
+        Wake();
     }
 
     private void ApplyStyle()
     {
+        if (Floating.IsChecked != _prefs.Animated)
+        {
+            _ready = false;
+            (_prefs.Animated ? Floating : Classic).IsChecked = true;
+            _ready = true;
+        }
         SizeLabel.Text = $"{_prefs.Size} px";
         DelayLabel.Text = $"{_prefs.Hold:0.0} s";
-        for (int i = 0; i < ColorsRow.Children.Count; i++)
-        {
-            var ring = (Border)((Button)ColorsRow.Children[i]).Content;
-            ring.BorderBrush = i == _prefs.Ink ? (Brush)FindResource("Accent") : Brushes.Transparent;
-        }
+        ColorChip.Fill = CaptionStudio.Swatch(_prefs);
         double now = Now;
         Preview.Configure(_prefs, now);
         _overlay?.Live.Configure(_prefs, now);
-        _overlay?.Align();
+        _overlay?.UpdateVisibility();
+        if (_overlaySize != _prefs.Size)
+        {
+            _overlay?.Align();
+            _overlaySize = _prefs.Size;
+        }
+        UpdatePointerTimer();
         if (_playing || Busy || _overlay?.Live.HasText == true) Wake();
     }
 
@@ -161,15 +205,6 @@ public partial class MainWindow : Window
     {
         _prefs.TrayOnClose = ToTray.IsChecked == true;
         _prefs.Saver = Saver.IsChecked == true;
-        _prefs.Backplate = Backplate.IsChecked == true;
-        ApplyStyle();
-        ScheduleSave();
-    }
-
-    private void FontChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready) return;
-        _prefs.Typeface = FontsList.SelectedIndex;
         ApplyStyle();
         ScheduleSave();
     }
@@ -223,7 +258,6 @@ public partial class MainWindow : Window
         var t = Now;
         Preview.Feed(new(Example, false), animate ? t : t - 2);
         Preview.Frame(t);
-        _stillAfter = animate ? t + .85 : t;
         if (animate) Wake();
     }
 
@@ -255,6 +289,44 @@ public partial class MainWindow : Window
         _overlay?.Live.Clear();
         _overlay?.UpdateVisibility();
         _frames.Stop();
+        _pointer.Stop();
+    }
+
+    private void PreviewPointer(object sender, MouseEventArgs e)
+    {
+        if (_prefs.FollowMouse && CaptionStyle.From(_prefs).SupportsPointer) Aim(Preview, e.GetPosition(Preview));
+    }
+
+    private void LeavePreview(object sender, MouseEventArgs e)
+    {
+        Preview.SetPointer(default);
+        if (Preview.PointerMoving) Wake();
+    }
+
+    private void Aim(CaptionSurface surface, Point position)
+    {
+        double w = surface.ActualWidth, h = surface.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        var x = (position.X / w - .5) * 2.2;
+        var y = (position.Y / h - (surface.Preview ? .48 : .43)) * (surface.Preview ? 2 : 1.2);
+        // Gradually face forward again when the pointer moves far away or to another screen.
+        var distance = (position - new Point(w * .5, h * .43)).Length / w;
+        var weight = surface.Preview ? 1 : Math.Clamp(2.2 - distance * 1.7, 0, 1);
+        surface.SetPointer(new Vector(Math.Clamp(x, -1, 1), Math.Clamp(y, -1, 1)) * weight);
+        if (surface.PointerMoving && (!_frames.IsEnabled || _frames.Interval.TotalMilliseconds > 34)) Wake();
+    }
+
+    // The overlay is click-through, so it cannot use WPF MouseMove.
+    private void UpdatePointerTimer() => _pointer.IsEnabled = _prefs.FollowMouse && CaptionStyle.From(_prefs).SupportsPointer &&
+        _overlay is { IsVisible: true, Enabled: true, Live.HasText: true };
+
+    private void TrackDesktopPointer(object? sender, EventArgs e)
+    {
+        UpdatePointerTimer();
+        if (!_pointer.IsEnabled) return;
+        var cursor = System.Windows.Forms.Cursor.Position;
+        var live = _overlay!.Live;
+        Aim(live, live.PointFromScreen(new Point(cursor.X, cursor.Y)));
     }
 
     private void Wake()
@@ -276,19 +348,8 @@ public partial class MainWindow : Window
         if (!_playing && !Busy && !Preview.HasText && _overlay?.Live.HasText != true) ExampleStill(false);
 
         // Sleep between landing and release. A recognition update wakes us immediately.
-        double next = double.PositiveInfinity;
-        if (!Busy && !_playing && now < _stillAfter) next = now;
-        foreach (var canvas in new[] { Preview, _overlay?.Live })
-        {
-            if (canvas == null) continue;
-            if (_prefs.Animated && now - canvas.Scene.LastUpdate < .24) next = now;
-            foreach (var phrase in canvas.Scene.Phrases)
-            {
-                if (_prefs.Animated && (phrase.Letters.Any(c => now < c.Birth + .41) ||
-                    (phrase.Confirmed is double at && now < at + .2))) next = now;
-                next = Math.Min(next, phrase.FallAt);
-            }
-        }
+        UpdatePointerTimer();
+        var next = Math.Min(Preview.NextFrameAt(now), _overlay?.Live.NextFrameAt(now) ?? double.PositiveInfinity);
         if (double.IsPositiveInfinity(next)) _frames.Stop();
         else
         {
@@ -305,7 +366,7 @@ public partial class MainWindow : Window
         if (Busy)
         {
             _stop!.Cancel();
-            Launch.IsEnabled = false;
+            StudioStop.IsEnabled = Launch.IsEnabled = false;
             Status("正在收尾", "处理最后一句字幕…");
         }
         else if (!SpeechDecoder.Installed)
@@ -323,6 +384,7 @@ public partial class MainWindow : Window
         SyncButtons();
         Status("正在连接音频设备", "中英双语   ·   本地处理，请稍候");
         string? error = null;
+        WordCorrections.TryParse(_prefs.Corrections, out _words, out _);
         var session = new LiveSession(new(_prefs.SystemAudio, _prefs.ActiveDevice), _prefs.Saver ? 1 : 2,
             t => Dispatcher.InvokeAsync(() => Receive(t)),
             name => Dispatcher.InvokeAsync(() =>
@@ -332,7 +394,7 @@ public partial class MainWindow : Window
                 _levels.Start();
                 LiveStatus();
                 _shell?.Hint("识别已开始 · " + name);
-            }));
+            }), new SpeechOptions(_prefs.PauseSeconds, _prefs.MaxSeconds, _prefs.Intonation, _prefs.Accurate));
         _session = session;
         try { await session.RunAsync(_stop.Token); }
         catch (Exception ex) { error = ex.Message; }
@@ -362,6 +424,7 @@ public partial class MainWindow : Window
     {
         if (_quitting) return;
         var t = Now;
+        result = result with { Text = _words.Apply(result.Text) };
         Preview.Feed(result, t);
         _overlay!.Live.Feed(result, t);
         _overlay.UpdateVisibility();
@@ -398,7 +461,10 @@ public partial class MainWindow : Window
 
     private void SyncButtons()
     {
-        Launch.IsEnabled = true;
+        StudioStop.IsEnabled = Launch.IsEnabled = _stop?.IsCancellationRequested != true;
+        StudioStop.Visibility = Busy && Studio.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        Studio.SetBusy(Busy);
+        UpdatePointerTimer();
         LaunchLabel.Text = Busy ? "停止识别" : "开始识别";
         LaunchIcon.Data = Geometry.Parse(Busy ? "M0 0 H12 V12 H0 Z" : "M1 1 L13 8 L1 15 Z");
         Launch.Background = Busy ? GlyphCache.ColorBrush("#363C58") : (Brush)FindResource("Indigo");
@@ -438,12 +504,37 @@ public partial class MainWindow : Window
     private void OpenSettings(object sender, RoutedEventArgs e) => ShowPanel(true);
     private void ShowPanel(bool settings)
     {
+        WordsPanel.Visibility = Visibility.Collapsed;
         PanelTitle.Text = settings ? "偏好设置" : "本次记录";
         Options.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
         Workspace.IsEnabled = false;
         Curtain.Visibility = Visibility.Visible;
     }
+    private void OpenWords()
+    {
+        ShowPanel(true);
+        PanelTitle.Text = "词语纠正";
+        Options.Visibility = Visibility.Collapsed;
+        WordsPanel.Visibility = Visibility.Visible;
+        WordList.Text = _prefs.Corrections;
+        WordError.Text = "";
+        if (!_snapshot) WordList.Focus();
+        WordList.CaretIndex = WordList.Text.Length;
+    }
+
+    private void StoreWords(object sender, RoutedEventArgs e)
+    {
+        if (!WordCorrections.TryParse(WordList.Text, out _, out var error))
+        {
+            WordError.Text = error;
+            return;
+        }
+        _prefs.Corrections = WordList.Text.Trim();
+        ScheduleSave();
+        HidePanel();
+    }
+
     private void Dismiss(object sender, MouseButtonEventArgs e) => HidePanel();
     private void BlockDismiss(object sender, MouseButtonEventArgs e) => e.Handled = true;
     private void ClosePanel(object sender, RoutedEventArgs e) => HidePanel();
@@ -455,8 +546,10 @@ public partial class MainWindow : Window
     private void OnKeys(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
-        if (Curtain.IsVisible) HidePanel();
+        if (Curtain.Visibility == Visibility.Visible) HidePanel();
+        else if (Studio.ColorPickerOpen) return; // The picker restores its original color on Escape.
         else if (_overlay?.Positioning == true) Placement();
+        else if (Studio.Visibility == Visibility.Visible) CloseStudio();
     }
 
     private void ScheduleSave()
@@ -502,6 +595,7 @@ public partial class MainWindow : Window
         _stop?.Cancel();
         if (_running != null) await _running;
         _frames.Stop();
+        _pointer.Stop();
         _save.Stop();
         Save();
         _shell?.Dispose();

@@ -8,12 +8,13 @@ using VoxFloat.Captions;
 internal static class DemoGif
 {
     // Sample the product renderer directly at fixed times. WIC supplies LZW compression.
-    // Add a loop and explicit frame delays so the 2.2 s hold only needs one frame.
+    // Add a loop and explicit frame delays for each stage of the animation.
     public static void Export(FrameworkElement stage, CaptionSurface surface)
     {
         Directory.CreateDirectory("docs");
         using var writer = new BinaryWriter(File.Create("docs/motion.gif"));
         surface.Clear();
+        surface.Configure(new() { FollowMouse = true }, 0);
         surface.Feed(new("听，星星在说话。", true), 0);
         var fall = surface.Scene.Phrases.Single().FallAt;
         int width = (int)stage.ActualWidth, height = (int)stage.ActualHeight;
@@ -44,13 +45,37 @@ internal static class DemoGif
         writer.Write(Encoding.ASCII.GetBytes("NETSCAPE2.0"));
         writer.Write(new byte[]{ 3,1,0,0,0 });
 
+        // Store just the region touched by moving letters. Preserve the full sky
+        // from frame one instead of compressing it again at every timestamp.
+        int[] previous = new int[width * height], current = new int[width * height];
+        Int32Rect DirtyRegion(BitmapSource shot, bool first)
+        {
+            shot.CopyPixels(current, width * 4, 0);
+            int left = width, top = height, right = -1, bottom = -1;
+            if (!first)
+            {
+                for (int i = 0; i < current.Length; i++)
+                {
+                    if (previous[i] == current[i]) continue;
+                    int x = i % width, y = i / width;
+                    left = Math.Min(left, x);
+                    right = Math.Max(right, x);
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                }
+            }
+            (previous, current) = (current, previous);
+            if (first) return new(0, 0, width, height);
+            if (right < 0) return new(0, 0, 1, 1);
+            return new(left, top, right - left + 1, bottom - top + 1);
+        }
+
         void Frame(double t, ushort delay, bool first = false)
         {
             Render(t);
-            int left = first ? 0 : 105;
-            BitmapSource shot = Capture();
-            if (!first) shot = new CroppedBitmap(shot, new Int32Rect(left, 0, width - left*2, height));
-            var indexed = new FormatConvertedBitmap(shot, PixelFormats.Indexed8, palette, 0);
+            var shot = Capture();
+            var region = DirtyRegion(shot, first);
+            var indexed = new CroppedBitmap(new FormatConvertedBitmap(shot, PixelFormats.Indexed8, palette, 0), region);
             var enc = new GifBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(indexed));
             using var buffer = new MemoryStream();
@@ -68,8 +93,9 @@ internal static class DemoGif
             writer.Write(new byte[]{ 0x21,0xf9,4,4 });
             writer.Write(delay);
             writer.Write(new byte[]{0,0,0x2c});
-            writer.Write((ushort)left);
-            writer.Write(gif, offset+3, 6);
+            writer.Write((ushort)region.X);
+            writer.Write((ushort)region.Y);
+            writer.Write(gif, offset+5, 4);
             if ((gif[offset+9] & 128) == 0)
             {
                 writer.Write((byte)(128 | table));
@@ -78,12 +104,17 @@ internal static class DemoGif
             else writer.Write(gif[offset+9]);
             writer.Write(gif, offset+10, gif.Length-offset-11);
         }
-        Frame(1, 100, true);
+        Frame(.8, 20, true);
+        surface.SetPointer(new Vector(-.86, .70));
+        for (int i = 1; i <= 13; ++i) Frame(1 + .04 * i, 4);
+        surface.SetPointer(default);
+        for (int i = 1; i <= 13; ++i) Frame(1.52 + .04 * i, 4);
         for (int i = 0; i < 37; ++i) Frame(fall + .04 * i, 4);
         Frame(fall + 1.6, 32);
         surface.Feed(new("听，星星在说话。", true), 0);
         for (int i = 0; i < 19; ++i) Frame(.04 * i, 4);
-        Frame(.8, 120);
+        Frame(.8, 24);
+        surface.Configure(new(), 1);
         writer.Write((byte)0x3b);
     }
 }
