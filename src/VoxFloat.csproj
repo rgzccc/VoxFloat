@@ -8,7 +8,10 @@
     <Nullable>enable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>0.2.0</Version>
+    <Version>0.2.0-beta.1</Version>
+    <PublishRuntimeVersion>10.0.16</PublishRuntimeVersion>
+    <Company>rgzccc</Company>
+    <Copyright>Copyright © 2026 VoxFloat contributors</Copyright>
     <Product>浮言 VoxFloat</Product>
     <Description>实时桌面字幕</Description>
     <ApplicationIcon>Assets\VoxFloat.ico</ApplicationIcon>
@@ -26,6 +29,7 @@
       <HintPath>$(NuGetPackageRoot)\org.k2fsa.sherpa.onnx\$(SherpaVersion)\lib\net10.0\sherpa-onnx.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <Content Include="..\CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\VoxFloat.ico;Assets\Dusk.png" />
     <Content Include="..\models\encoder-epoch-99-avg-1.int8.onnx;..\models\decoder-epoch-99-avg-1.onnx;..\models\joiner-epoch-99-avg-1.onnx;..\models\tokens.txt" Link="models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

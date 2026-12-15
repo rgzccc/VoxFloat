@@ -1,7 +1,12 @@
+using System.Reflection;
+
 namespace VoxFloat;
 
 public partial class App : Application
 {
+    internal static string VersionLabel =>
+        typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "dev";
+
     private Mutex? _one;
     private EventWaitHandle? _activate;
     private RegisteredWaitHandle? _listener;
@@ -9,8 +14,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        var version = typeof(App).Assembly.GetName().Version!;
-        var key = $@"Local\VoxFloat.{version.Major}.{version.Minor}";
+        if (e.Args is ["--self-test", var wave])
+        {
+            Shutdown(ReleaseCheck.Run(wave));
+            return;
+        }
+        var key = @"Local\VoxFloat";
         _one = new Mutex(true, key, out bool first);
         _activate = new EventWaitHandle(false, EventResetMode.AutoReset, key + ".Show");
         if (!first)

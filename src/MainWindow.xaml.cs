@@ -41,6 +41,10 @@ public partial class MainWindow : Window
         _snapshot = snapshot;
         _prefs = snapshot ? new() : Preferences.Load();
         InitializeComponent();
+        var version = App.VersionLabel;
+        Channel.Text = version.Contains("-beta.") ? "BETA  " + version.Split('.').Last() : "v" + version;
+        AboutVersion.Text = $"浮言 VoxFloat  ·  {version}";
+        Title += "  " + version;
         if (!snapshot)
         {
             var work = SystemParameters.WorkArea;
@@ -501,6 +505,20 @@ public partial class MainWindow : Window
         LogText.ScrollToEnd();
     }
     private void OpenHistory(object sender, RoutedEventArgs e) { FillHistory(); ShowPanel(false); }
+    private void OpenChangelog(object sender, RoutedEventArgs e)
+    {
+        var file = System.IO.Path.Combine(AppContext.BaseDirectory, "CHANGELOG.md");
+        try
+        {
+            if (!File.Exists(file)) throw new FileNotFoundException();
+            Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = false, ArgumentList = { file } });
+        }
+        catch (Exception ex) when (ex is IOException or Win32Exception)
+        {
+            MessageBox.Show(this, $"请在程序目录中查看 CHANGELOG.md。\n{file}", "更新日志");
+        }
+    }
+
     private void OpenSettings(object sender, RoutedEventArgs e) => ShowPanel(true);
     private void ShowPanel(bool settings)
     {

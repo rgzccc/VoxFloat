@@ -1,34 +1,55 @@
-param([switch]$NoRestore, [switch]$Zip)
+#Requires -Version 7.2
+[CmdletBinding()]
+param([string]$OutputDir, [string]$Tag)
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $root 'src\VoxFloat.csproj'
-$version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version
-$dir = Join-Path $root "dist\VoxFloat-$version"
-$files = 'encoder-epoch-99-avg-1.int8.onnx','decoder-epoch-99-avg-1.onnx','joiner-epoch-99-avg-1.onnx','tokens.txt'
-foreach ($file in $files) {
-    if (!(Test-Path -LiteralPath (Join-Path $root "models\$file"))) {
-        throw 'Missing model files. Run scripts\GetModel.ps1 first.'
-    }
+$props = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup
+$version = $props.Version
+$runtime = $props.PublishRuntimeVersion
+if ($version -notmatch '^(\d+\.\d+\.\d+)-beta\.(\d+)$') { throw "Expected a Beta version, got $version" }
+$fileVersion = $Matches[1] + '.' + $Matches[2]
+if ($Tag -and $Tag -cne "v$version") { throw "Expected v$version, got $Tag" }
+if (!$OutputDir) { $OutputDir = Join-Path $root "dist\$version" }
+$dir = [IO.Path]::GetFullPath($OutputDir, $PWD.Path)
+if ((Test-Path $dir) -and (Get-ChildItem $dir -Force)) { throw "Choose a fresh output directory: $dir" }
+$compiler = Join-Path $root '.work\release-tools\inno-6.7.4\ISCC.exe'
+if (!(Test-Path $compiler)) { & "$PSScriptRoot\GetCompiler.ps1" }
+$payload = Join-Path $dir 'VoxFloat'
+$prefix = "VoxFloat-$version"
+New-Item -ItemType Directory -Path $payload -Force | Out-Null
+dotnet publish $project -c Release -r win-x64 --self-contained true -o $payload "-p:RuntimeFrameworkVersion=$runtime" -p:DebugType=None -p:PublishSingleFile=false -p:PublishTrimmed=false
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+foreach ($name in 'QUICKSTART.txt','THIRD-PARTY.md') {
+    Copy-Item -LiteralPath (Join-Path $root $name) -Destination $payload
 }
-$arguments = @('publish', $project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'false', '-o', $dir, '-p:DebugType=None')
-if ($NoRestore) { $arguments += '--no-restore' }
-dotnet @arguments
-if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
-Copy-Item -LiteralPath (Join-Path $root 'QUICKSTART.txt') -Destination $dir
-Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY.md') -Destination $dir
-$licenseDir = Join-Path $dir 'licenses'
-New-Item -ItemType Directory -Force -Path $licenseDir | Out-Null
-Copy-Item -Path (Join-Path $root 'licenses\*.txt') -Destination $licenseDir
-Copy-Item -LiteralPath (Join-Path $root 'models\README.md') -Destination (Join-Path $licenseDir 'model.md')
-foreach ($file in $files) {
-    $target = Join-Path $dir "models\$file"
-    if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root "models\$file")).Hash) {
-        throw "Incomplete model: $file"
-    }
+$licenses = New-Item -ItemType Directory -Path "$payload\licenses" -Force
+Copy-Item -Path "$root\licenses\*.txt" -Destination $licenses
+Copy-Item -LiteralPath "$root\models\README.md" -Destination "$licenses\model.md"
+$assets = Get-Content -LiteralPath "$root\src\obj\project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
+$packages = $assets.project.restore.packagesPath
+Copy-Item "$packages\microsoft.netcore.app.runtime.win-x64\$runtime\LICENSE.TXT" "$licenses\dotnet-LICENSE.txt"
+Copy-Item "$packages\microsoft.netcore.app.runtime.win-x64\$runtime\THIRD-PARTY-NOTICES.TXT" "$licenses\dotnet-NOTICES.txt"
+Copy-Item "$packages\microsoft.windowsdesktop.app.runtime.win-x64\$runtime\LICENSE" "$licenses\windowsdesktop-LICENSE.txt"
+$config = (Get-Content -LiteralPath "$payload\VoxFloat.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
+if ($config.frameworks -or $config.framework -or $config.includedFrameworks.Count -lt 2) { throw 'Missing self-contained frameworks' }
+foreach ($framework in $config.includedFrameworks) {
+    if ($framework.version -ne $runtime) { throw "Unexpected runtime: $($framework.version)" }
 }
-if ($Zip) {
-    $zipPath = Join-Path $root "dist\VoxFloat-$version-win-x64.zip"
-    Compress-Archive -LiteralPath $dir -DestinationPath $zipPath -Force -CompressionLevel Fastest
-    Get-FileHash -LiteralPath $zipPath
+foreach ($name in 'VoxFloat.exe','CHANGELOG.md','hostfxr.dll','coreclr.dll','PresentationFramework.dll','sherpa-onnx-c-api.dll','onnxruntime.dll') {
+    if (!(Test-Path -LiteralPath "$payload\$name" -PathType Leaf)) { throw "Missing $name" }
 }
-Get-Item (Join-Path $dir 'VoxFloat.exe')
+foreach ($file in 'encoder-epoch-99-avg-1.int8.onnx','decoder-epoch-99-avg-1.onnx','joiner-epoch-99-avg-1.onnx','tokens.txt') {
+    if ((Get-FileHash "$payload\models\$file").Hash -ne (Get-FileHash "$root\models\$file").Hash) { throw "Incomplete model: $file" }
+}
+if (Get-ChildItem $payload -File -Recurse -Include '*.pdb','*.wav','settings*.json','*.key','*.pfx') { throw 'Unexpected private or debug files' }
+$setup = "$dir\$prefix-Setup-x64.exe"
+$zip = "$dir\$prefix-Portable-x64.zip"
+& $compiler /Q "/DAppVersion=$version" "/DFileVersion=$fileVersion" "/DOutputDir=$dir" "/DPayload=$payload" "$root\packaging\VoxFloat.iss"
+if ($LASTEXITCODE -ne 0 -or !(Test-Path $setup)) { throw 'Inno Setup failed' }
+[IO.Compression.ZipFile]::CreateFromDirectory($payload, $zip, [IO.Compression.CompressionLevel]::Fastest, $true)
+$lines = foreach ($artifact in $setup,$zip) {
+    (Get-FileHash -LiteralPath $artifact).Hash.ToLowerInvariant() + '  ' + (Split-Path $artifact -Leaf)
+}
+$lines | Set-Content -LiteralPath "$dir\SHA256SUMS.txt" -Encoding ascii
+$lines

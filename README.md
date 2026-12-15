@@ -1,6 +1,8 @@
 # 浮言 VoxFloat
 
-**Windows 实时桌面字幕 · v0.2.0**
+**Windows 实时桌面字幕 · v0.2.0-beta.1**
+
+[下载 Windows Beta](https://github.com/rgzccc/VoxFloat/releases/tag/v0.2.0-beta.1) · [更新日志](CHANGELOG.md) · [发布流程](docs/release.md)
 
 浮言把麦克风或电脑里正在播放的语音转成悬浮字幕。支持普通话、英语和中英混说，识别在本机 CPU 上运行。你可以用它给视频补字幕，也可以在直播时显示自己说的话。当前版本只做语音转文字，不做跨语言翻译。
 
@@ -21,8 +23,11 @@
 
 | 你手上的文件 | 如何运行 |
 | --- | --- |
-| 完整程序包 `VoxFloat-0.2.0-win-x64.zip` | 在 Windows x64 上安装 [.NET 10 桌面运行时（x64）][dotnet]，完整解压后打开 `VoxFloat-0.2.0\VoxFloat.exe`。保留旁边的 DLL 和 `models` 文件夹。 |
+| `VoxFloat-0.2.0-beta.1-Setup-x64.exe` | 推荐。为当前用户安装，包含开始菜单快捷方式，可选择桌面图标。 |
+| `VoxFloat-0.2.0-beta.1-Portable-x64.zip` | 完整解压到新目录，再打开 `VoxFloat\VoxFloat.exe`。请保留旁边的 DLL 和 models 目录。 |
 | Git 克隆或 GitHub 的 **Download ZIP** 源码包 | 源码不含可执行文件和模型权重。先按[从源码构建](#从源码构建)生成程序。 |
+
+目标系统为 Windows 10 2004 及以上版本与 Windows 11 x64。安装版和便携版都包含运行时及离线模型，无需单独安装 .NET、CUDA 或 Python。发布包暂未签名，请核对 [GitHub Releases](https://github.com/rgzccc/VoxFloat/releases) 提供的 SHA256SUMS.txt。升级或切换版本前，从系统托盘退出旧版。两种版本都保留本机用户设置，便携版也使用相同的偏好目录。
 
 ### 显示第一条字幕
 
@@ -80,7 +85,7 @@
 
 | 现象 | 建议先检查 |
 | --- | --- |
-| 启动时提示缺少 .NET | 安装 [.NET 10 桌面运行时（x64）][dotnet]。在 PowerShell 运行 `dotnet --list-runtimes`，确认包含 `Microsoft.WindowsDesktop.App 10.0.x`。 |
+| 启动时提示缺少 .NET | 请确认已使用新版安装包或完整解压便携版，且程序旁有 coreclr.dll。旧版或自行构建的程序可能需安装 [.NET 10 桌面运行时（x64）][dotnet]。 |
 | 提示模型缺失或校验失败 | 使用程序包时重新完整解压。使用源码时重新运行 `.\scripts\GetModel.ps1`，再构建或发布，让权重和词表复制到程序旁。 |
 | 开始识别后电平不动 | 麦克风需允许桌面应用访问。系统声音需选对播放设备，并确认有声音正在播放。设备变更后可停止识别、刷新列表并重选。 |
 | 有电平但文字不准 | 尽量减少背景音乐和多人重叠发言。目前不区分说话人。可试「多候选」，或用「词语纠正」处理反复听错的专名。 |
@@ -94,7 +99,7 @@
 如果使用 Git，在有仓库访问权限的账号下执行以下命令。已解压源码的用户可直接进入含 `VoxFloat.slnx` 的目录。
 
 ```powershell
-git clone https://github.com/rgzccc/VoxFloat.git
+git clone --branch v0.2.0-beta.1 https://github.com/rgzccc/VoxFloat.git
 Set-Location .\VoxFloat
 ```
 
@@ -111,13 +116,14 @@ dotnet build VoxFloat.slnx -c Release --no-restore
 
 ### 生成发行包
 
-完成依赖还原后，运行[发布脚本](scripts/Publish.ps1)。加上 `-Zip` 会同时创建压缩包。
+先获取模型，然后在 PowerShell 7.2 或更高版本运行以下命令。首次打包会下载校验过的 Inno Setup 编译器，便携安装在项目缓存内。
 
 ```powershell
-.\scripts\Publish.ps1 -NoRestore -Zip
+.\scripts\Publish.ps1
+.\scripts\TestRelease.ps1 -Directory .\dist\0.2.0-beta.1
 ```
 
-程序目录为 `dist\VoxFloat-0.2.0\`，压缩包为 `dist\VoxFloat-0.2.0-win-x64.zip`。发行包包含离线模型、依赖库和[使用说明](QUICKSTART.txt)，目标电脑仍需安装 .NET 10 桌面运行时。
+程序与三份发行附件位于 `dist\0.2.0-beta.1\`。安装测试、标签触发、GitHub 草稿和下载复核见[发布流程](docs/release.md)。
 
 ## 开发与测试
 

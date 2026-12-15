@@ -1,0 +1,49 @@
+name: Windows Beta
+on:
+  push:
+    tags: ['v*-beta.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check version and fetch model
+        run: |
+          $version = ([xml](Get-Content src/VoxFloat.csproj -Raw)).Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_NAME -cne "v$version" -or $version -notmatch '^\d+\.\d+\.\d+-beta\.\d+$') { throw 'Unexpected tag' }
+          if (!(Test-Path "docs/releases/v$version.md")) { throw 'No release notes' }
+          ./scripts/GetModel.ps1
+      - name: Build and test
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build VoxFloat.slnx -c Release
+          $check = './tests/bin/Release/net10.0-windows/win-x64/VoxFloat.Checks.exe'
+          & $check --unit
+          & $check --pipeline
+          & $check --continuous
+      - name: Package and verify on Windows
+        run: |
+          ./scripts/Publish.ps1 -OutputDir ./dist/beta -Tag $env:GITHUB_REF_NAME
+          ./scripts/TestRelease.ps1 -Directory ./dist/beta -Install -Tag $env:GITHUB_REF_NAME -Commit $env:GITHUB_SHA
+      - name: Publish verified prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/PublishGitHub.ps1 -Directory ./dist/beta -Tag $env:GITHUB_REF_NAME -Commit $env:GITHUB_SHA

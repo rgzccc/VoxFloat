@@ -27,6 +27,9 @@
           </Viewbox>
           <TextBlock Text="浮言" FontSize="19" FontWeight="Bold" Margin="10,-1,0,0" VerticalAlignment="Center"/>
           <TextBlock Text="VoxFloat" FontSize="16" FontWeight="SemiBold" Foreground="#65718D" Margin="8,1,0,0" VerticalAlignment="Center"/>
+          <Border Background="#EEF0FF" VerticalAlignment="Center" Padding="8,3" CornerRadius="6" Margin="10,1,0,0">
+            <TextBlock x:Name="Channel" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="11"/>
+          </Border>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="HistoryButton" Style="{StaticResource Chrome}" ToolTip="本次记录" AutomationProperties.Name="本次记录" Click="OpenHistory">
@@ -207,8 +210,14 @@
             <Separator Margin="0,13,0,13" Background="{StaticResource Line}"/>
             <TextBlock Text="全局快捷键" Style="{StaticResource Heading}" FontSize="15" Margin="0,0,0,9"/>
             <StackPanel x:Name="Shortcuts"/>
-            <Border Margin="0,14,0,0" CornerRadius="9" Background="#F1F4FC" Padding="13,10">
-              <TextBlock Text="Zipformer 中英双语  ·  混合精度  ·  CPU&#10;音频仅在本机处理，不保存录音。线程数下次识别时生效。" Foreground="#586581" FontSize="12" LineHeight="21"/>
+            <Border Margin="0,14,0,0" CornerRadius="10" Background="#F1F4FC" Padding="14,11">
+              <StackPanel>
+                <Grid>
+                  <TextBlock x:Name="AboutVersion" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Button Content="更新日志  ↗" Foreground="{StaticResource Accent}" Padding="6,4" HorizontalAlignment="Right" Click="OpenChangelog"/>
+                </Grid>
+                <TextBlock Text="Windows x64   ·   Zipformer 中英双语   ·   CPU&#10;音频仅在本机处理，不保存录音。" Foreground="#586581" FontSize="12" LineHeight="21" Margin="0,4,0,0"/>
+              </StackPanel>
             </Border>
           </StackPanel>
           <StackPanel x:Name="WordsPanel" Visibility="Collapsed">
