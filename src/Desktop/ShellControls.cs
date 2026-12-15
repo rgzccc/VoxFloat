@@ -9,6 +9,8 @@ internal sealed class ShellControls : IDisposable
     private readonly Forms.NotifyIcon _icon;
     private readonly Forms.ContextMenuStrip _menu;
     private readonly Forms.ToolStripItem _toggle, _hide;
+    private readonly Forms.ToolStripItem _sharing;
+    internal event Action? StopSharing;
     private readonly HwndSource _source;
     private readonly Dictionary<int, Action> _actions = [];
     private readonly System.Drawing.Icon _logo;
@@ -21,6 +23,8 @@ internal sealed class ShellControls : IDisposable
         _menu = new Forms.ContextMenuStrip();
         _menu.Items.Add("打开浮言", null, (_, _) => restore());
         _toggle = _menu.Items.Add("开始识别", null, (_, _) => toggle());
+        _sharing = _menu.Items.Add("停止共享字幕", null, (_, _) => StopSharing?.Invoke());
+        _sharing.Visible = false;
         _hide = _menu.Items.Add("隐藏桌面字幕", null, (_, _) => hide());
         _menu.Items.Add("调整位置", null, (_, _) => place());
         _menu.Items.Add(new Forms.ToolStripSeparator());
@@ -31,11 +35,12 @@ internal sealed class ShellControls : IDisposable
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) restore(); };
     }
 
-    public void Update(bool running, bool visible)
+    public void Update(bool running, bool visible, bool sharing = false)
     {
+        _sharing.Visible = sharing;
         _toggle.Text = running ? "停止识别" : "开始识别";
         _hide.Text = visible ? "隐藏桌面字幕" : "显示桌面字幕";
-        _icon.Text = running ? "浮言 · 正在识别" : "浮言 · 已停止";
+        _icon.Text = sharing ? "浮言 · 已开启房间共享" : running ? "浮言 · 正在识别" : "浮言 · 已停止";
     }
 
     public void Hint(string info)
@@ -60,9 +65,15 @@ internal sealed class ShellControls : IDisposable
         return 0;
     }
 
-    public void Dispose()
+    internal void UnbindAll()
     {
         foreach (var key in _actions.Keys) UnregisterHotKey(_source.Handle, key);
+        _actions.Clear();
+    }
+
+    public void Dispose()
+    {
+        UnbindAll();
         _source.RemoveHook(Handle);
         _icon.Visible = false;
         _icon.Dispose();

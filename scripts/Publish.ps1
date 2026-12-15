@@ -1,6 +1,6 @@
 #Requires -Version 7.2
 [CmdletBinding()]
-param([string]$OutputDir, [string]$Tag)
+param([string]$OutputDir, [string]$Tag, [switch]$LocalPreview)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $root 'src\VoxFloat.csproj'
@@ -10,6 +10,7 @@ $runtime = $props.PublishRuntimeVersion
 if ($version -notmatch '^(\d+\.\d+\.\d+)-beta\.(\d+)$') { throw "Expected a Beta version, got $version" }
 $fileVersion = $Matches[1] + '.' + $Matches[2]
 if ($Tag -and $Tag -cne "v$version") { throw "Expected v$version, got $Tag" }
+if ($Tag -and $LocalPreview) { throw 'Do not use a local preview for a tagged release' }
 if (!$OutputDir) { $OutputDir = Join-Path $root "dist\$version" }
 $dir = [IO.Path]::GetFullPath($OutputDir, $PWD.Path)
 if ((Test-Path $dir) -and (Get-ChildItem $dir -Force)) { throw "Choose a fresh output directory: $dir" }
@@ -18,8 +19,16 @@ if (!(Test-Path $compiler)) { & "$PSScriptRoot\GetCompiler.ps1" }
 $payload = Join-Path $dir 'VoxFloat'
 $prefix = "VoxFloat-$version"
 New-Item -ItemType Directory -Path $payload -Force | Out-Null
-dotnet publish $project -c Release -r win-x64 --self-contained true -o $payload "-p:RuntimeFrameworkVersion=$runtime" -p:DebugType=None -p:PublishSingleFile=false -p:PublishTrimmed=false
+$metadata = @()
+if ($LocalPreview) {
+    # An uncommitted preview is not a build of the preceding Git commit.
+    $metadata = @('-p:IncludeSourceRevisionInInformationalVersion=false', "-p:InformationalVersion=$version+preview")
+}
+dotnet publish $project -c Release -r win-x64 --self-contained true -o $payload "-p:RuntimeFrameworkVersion=$runtime" -p:DebugType=None -p:PublishSingleFile=false -p:PublishTrimmed=false @metadata
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+if ($LocalPreview -and (Get-Item "$payload\VoxFloat.exe").VersionInfo.ProductVersion -cne "$version+preview") {
+    throw 'Unexpected local preview metadata'
+}
 foreach ($name in 'QUICKSTART.txt','THIRD-PARTY.md') {
     Copy-Item -LiteralPath (Join-Path $root $name) -Destination $payload
 }
@@ -39,8 +48,9 @@ foreach ($framework in $config.includedFrameworks) {
 foreach ($name in 'VoxFloat.exe','CHANGELOG.md','hostfxr.dll','coreclr.dll','PresentationFramework.dll','sherpa-onnx-c-api.dll','onnxruntime.dll') {
     if (!(Test-Path -LiteralPath "$payload\$name" -PathType Leaf)) { throw "Missing $name" }
 }
-foreach ($file in 'encoder-epoch-99-avg-1.int8.onnx','decoder-epoch-99-avg-1.onnx','joiner-epoch-99-avg-1.onnx','tokens.txt') {
-    if ((Get-FileHash "$payload\models\$file").Hash -ne (Get-FileHash "$root\models\$file").Hash) { throw "Incomplete model: $file" }
+$modelHashes = Get-Content -LiteralPath "$root\src\Audio\ModelChecksums.json" -Raw | ConvertFrom-Json -AsHashtable
+foreach ($file in $modelHashes.Keys) {
+    if ((Get-FileHash "$payload\models\$file").Hash -ne $modelHashes[$file]) { throw "Incomplete model: $file" }
 }
 if (Get-ChildItem $payload -File -Recurse -Include '*.pdb','*.wav','settings*.json','*.key','*.pfx') { throw 'Unexpected private or debug files' }
 $setup = "$dir\$prefix-Setup-x64.exe"

@@ -32,6 +32,22 @@
           </Border>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="RoomButton" Click="OpenRoom" Padding="12,7" Foreground="{StaticResource Accent}" Background="#F0F2FF" ToolTip="创建、加入或试播多人字幕">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource Icon}" Data="{StaticResource PeopleIcon}" Margin="0,0,7,0"/>
+              <TextBlock x:Name="RoomTitle" Text="房间"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="PauseSharing" Visibility="Collapsed" Foreground="#B54156" Margin="6,0,0,0" Background="#FFF0F3" Click="StopSharing" ToolTip="点击停止向房间发送字幕">
+            <TextBlock x:Name="SharingLabel" Text="停止共享"/>
+          </Button>
+          <Button x:Name="WordsButton" ToolTip="管理热词和文字效果" Click="ManageWords" Padding="12,7" Foreground="{StaticResource Ink}">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource Icon}" Data="M3 4 Q8 2 12 5 Q16 2 21 4 V20 Q16 18 12 21 Q8 18 3 20 Z M12 5 V21" Margin="0,0,7,0"/>
+              <TextBlock Text="词库"/>
+            </StackPanel>
+          </Button>
+          <Rectangle Width="1" Height="16" Fill="{StaticResource Line}" Margin="9,0"/>
           <Button x:Name="HistoryButton" Style="{StaticResource Chrome}" ToolTip="本次记录" AutomationProperties.Name="本次记录" Click="OpenHistory">
             <Path Style="{StaticResource Icon}" Data="M2 11 A9 9 0 1 1 4 18 M2 5 L2 11 8 11 M12 6 V12 L16 14"/>
           </Button>
@@ -58,18 +74,20 @@
             <GradientStop Color="#00192356" Offset="0"/><GradientStop Color="#54111B48" Offset="1"/>
           </LinearGradientBrush></Border.Background>
         </Border>
-        <c:CaptionSurface x:Name="Preview" IsHitTestVisible="False"/>
+        <c:CaptionBoard x:Name="PreviewBoard" IsHitTestVisible="False">
+          <c:CaptionSurface x:Name="Preview" IsHitTestVisible="False"/>
+        </c:CaptionBoard>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="16,0,0,15">
           <Button Style="{StaticResource Glass}" Click="Replay" x:Name="ReplayButton" ToolTip="重播飞入、停留和散落效果">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource Icon}" Width="14" Height="14" Data="M2 10 A9 9 0 1 1 4 18 M2 4 V10 H8" Margin="0,0,7,0"/>
-              <TextBlock Text="重播动画" VerticalAlignment="Center"/>
+            <TextBlock x:Name="ReplayLabel" Text="重播动画" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
           <Button Style="{StaticResource Glass}" Click="DesktopDemo" Margin="8,0,0,0" x:Name="DemoButton" ToolTip="将示例字幕显示到桌面">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource Icon}" Width="15" Height="15" Data="M3 3 H21 V16 H3 Z M12 16 V20 M8 20 H16" Margin="0,0,7,0"/>
-              <TextBlock Text="桌面试播" VerticalAlignment="Center"/>
+            <TextBlock x:Name="DemoLabel" Text="桌面试播" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
           <Button Style="{StaticResource Glass}" x:Name="StudioStop" Click="StartStop" Content="停止识别" Visibility="Collapsed" Margin="0,0,8,0"/>
@@ -143,19 +161,12 @@
             </StackPanel>
           </Button>
           <Border Grid.Row="2" Style="{StaticResource SegmentBox}">
-            <UniformGrid Columns="2">
-              <RadioButton x:Name="Classic" GroupName="style" Checked="ChangeStyle">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="Aa" FontFamily="Georgia" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                  <TextBlock Text="经典"/>
-                </StackPanel>
-              </RadioButton>
-              <RadioButton x:Name="Floating" GroupName="style" Checked="ChangeStyle">
-                <StackPanel Orientation="Horizontal">
-                  <Path Style="{StaticResource Icon}" Width="18" Height="18" Data="M9 4 Q10 11 17 12 Q10 13 9 20 Q8 13 1 12 Q8 11 9 4 Z M18 1 V7 M15 4 H21 M19 16 V20 M17 18 H21" Margin="0,0,7,0"/>
-                  <TextBlock Text="灵动 3D"/>
-                </StackPanel>
-              </RadioButton>
+            <UniformGrid x:Name="StyleChoices" Columns="5">
+              <RadioButton x:Name="Classic" Tag="classic" Content="经典" GroupName="style" Checked="ChangeStyle" ToolTip="直接显示，句末淡出"/>
+              <RadioButton x:Name="Floating" Tag="floating" Content="灵动 3D" GroupName="style" Checked="ChangeStyle" ToolTip="逐字飞入，确认后散落"/>
+              <RadioButton x:Name="Pulse" Tag="pulse" Content="重音" GroupName="style" Checked="ChangeStyle" ToolTip="斜向入场，立体字与语气重音"/>
+              <RadioButton x:Name="Bubble" Tag="bubble" Content="气泡" GroupName="style" Checked="ChangeStyle" ToolTip="随内容伸展的悬浮气泡"/>
+              <RadioButton x:Name="Comic" Tag="comic" Content="漫画" GroupName="style" Checked="ChangeStyle" ToolTip="切角对白框与人物名牌"/>
             </UniformGrid>
           </Border>
           <TextBlock Grid.Row="4" Text="文字大小" Style="{StaticResource Label}"/>
@@ -195,7 +206,7 @@
     </Grid>
 
     <Grid x:Name="Curtain" Background="#650B1230" Visibility="Collapsed" MouseLeftButtonDown="Dismiss">
-      <Border Width="452" Background="White" CornerRadius="18" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="25,21,25,24" MouseLeftButtonDown="BlockDismiss">
+      <Border x:Name="InfoCard" Width="452" Background="White" CornerRadius="18" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="25,21,25,24" MouseLeftButtonDown="BlockDismiss">
 
         <StackPanel>
           <Grid Margin="0,0,0,15">
@@ -207,8 +218,10 @@
           <StackPanel x:Name="Options">
             <CheckBox x:Name="Saver" Content="节能模式 · 30 帧 / 单线程识别" Click="OptionChanged" ToolTip="帧率立即生效，线程数在下次开始识别时生效"/>
             <CheckBox x:Name="ToTray" Content="关闭窗口时最小化到托盘" Click="OptionChanged"/>
-            <Separator Margin="0,13,0,13" Background="{StaticResource Line}"/>
-            <TextBlock Text="全局快捷键" Style="{StaticResource Heading}" FontSize="15" Margin="0,0,0,9"/>
+            <CheckBox x:Name="GameMode" Content="游戏兼容模式" Click="OptionChanged"/>
+            <TextBlock Text="暂停鼠标跟随与全局快捷键，保留桌面字幕。" Foreground="{StaticResource Muted}" FontSize="12"/>
+            <Separator Margin="0,14,0,7" Background="{StaticResource Line}"/>
+            <CheckBox x:Name="KeysEnabled" Content="全局快捷键" FontWeight="SemiBold" Click="OptionChanged"/>
             <StackPanel x:Name="Shortcuts"/>
             <Border Margin="0,14,0,0" CornerRadius="10" Background="#F1F4FC" Padding="14,11">
               <StackPanel>
@@ -220,30 +233,21 @@
               </StackPanel>
             </Border>
           </StackPanel>
-          <StackPanel x:Name="WordsPanel" Visibility="Collapsed">
-            <TextBlock Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap" LineHeight="22"
-                       Text="每行一组「误听词=正确写法」，例如「浮岩=浮言」。&#10;英文忽略大小写，按整词匹配。规则仅保存在本机。"/>
-            <Border Margin="0,14" Background="#F4F6FA" CornerRadius="10" Padding="13">
-              <TextBox x:Name="WordList" MaxLength="4096" BorderThickness="0" Background="Transparent" Height="190"
-                       AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextBlock.LineHeight="24" AutomationProperties.Name="纠正词列表"/>
-            </Border>
-            <Grid>
-              <TextBlock x:Name="WordError" Foreground="#B3372A" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,117,0"/>
-              <Button x:Name="SaveWords" Content="保存" Width="100" Height="38" HorizontalAlignment="Right" Click="StoreWords" Background="{StaticResource Indigo}" Foreground="White"/>
-            </Grid>
-          </StackPanel>
           <StackPanel x:Name="HistoryPanel">
             <TextBlock Foreground="{StaticResource Muted}" FontSize="13" Text="仅保留最近 100 句已确认字幕，退出后清空。"/>
             <Border Margin="0,17" Background="#F4F6FA" CornerRadius="10" Padding="13">
-              <TextBox x:Name="LogText" IsReadOnly="True" BorderThickness="0" Background="Transparent" Height="245" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextBlock.LineHeight="24"/>
+              <TextBox x:Name="LogText" IsReadOnly="True" BorderThickness="0" Background="Transparent" Height="245" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextBlock.LineHeight="24" SelectionChanged="HistorySelection"/>
             </Border>
             <Grid>
               <Button x:Name="ClearLog" Content="清空记录" HorizontalAlignment="Left" Click="EmptyLog"/>
+              <Button x:Name="CollectWord" Content="选词纠正" Style="{StaticResource SoftButton}" IsEnabled="False" ToolTip="选中一句话中的误听词，添加到我的词汇" Click="CorrectSelection" HorizontalAlignment="Left" Margin="94,0,0,0"/>
               <Button x:Name="CopyLog" Content="复制全部" Width="102" Height="38" HorizontalAlignment="Right" Click="CopyHistory" Background="{StaticResource Indigo}" Foreground="White"/>
             </Grid>
           </StackPanel>
         </StackPanel>
       </Border>
+      <v:VocabularyPanel x:Name="DictionaryPanel" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
+      <v:RoomPanel x:Name="RoomView" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
     </Grid>
   </Grid>
 </Window>

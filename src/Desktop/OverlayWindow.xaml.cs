@@ -38,7 +38,9 @@ public partial class OverlayWindow : Window
         if (GetDpiForMonitor(monitor, 0, out uint dpi, out _) != 0) dpi = 96;
         double scale = dpi / 96d;
         int w = Math.Min((int)(1120 * scale), (int)(area.Width * .965));
-        int h = Math.Min((int)(Math.Max(210, _prefs.Size * 5.78) * scale), area.Height);
+        double height = Board.Lanes == 1 ? Math.Max(210, _prefs.Size * 5.78) :
+            Board.Rows * Math.Max(136, _prefs.Size * 3.72);
+        int h = Math.Min((int)(height * scale), area.Height);
         int x = (int)Math.Clamp(area.Width * _prefs.X - w * .5, 0, area.Width - w);
         int y = (int)Math.Clamp(area.Height * _prefs.Y - h * .43, 0, area.Height - h);
         SetWindowPos(_hwnd, -1, area.Left + x, area.Top + y, w, h, 0x0010);
@@ -52,7 +54,7 @@ public partial class OverlayWindow : Window
 
     internal void UpdateVisibility()
     {
-        if (Positioning || (Live.HasText && _enabled))
+        if (Positioning || (Board.HasText && _enabled))
         {
             if (!IsVisible) { Show(); Align(); }
         }

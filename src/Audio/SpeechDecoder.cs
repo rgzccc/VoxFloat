@@ -1,48 +1,67 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using SherpaOnnx;
+using VoxFloat.Vocabulary;
 
 namespace VoxFloat.Audio;
 
-internal readonly record struct Transcript(string Text, bool Final);
+internal readonly record struct Transcript(string Text, bool Final, WordMark[]? Marks = null)
+{
+    // Local provenance only. Never transmitted in RoomCaption.
+    internal int CaptureEpoch { get; init; }
+}
 
 internal sealed class SpeechDecoder : IDisposable
 {
     private readonly OnlineRecognizer _recognizer;
-    private readonly OnlineStream _stream;
+    private OnlineStream _stream;
     private readonly SpeechSegmenter _captions;
+    private int _captureEpoch;
     private int _silentFrames;
     private bool _finished;
 
     // Guard native initialization against incomplete downloads or incompatible models.
-    private static readonly (string Name, string Hash)[] Files =
-    [
-        ("encoder-epoch-99-avg-1.int8.onnx","8FA764187A261844F859D7143EBAA563AF5D10ADFECE4C18A8F414C88CBA2A9B"),
-        ("decoder-epoch-99-avg-1.onnx","2E3B5EC371F8899EE6ACD829FD753BA45772DF57A91BDF37CDE3136354E7DB7D"),
-        ("joiner-epoch-99-avg-1.onnx","5F2ADC585DD1BEC6421C8BB8660D2A73FC8B9CEB24491EF51399BA2A2F0FC31B"),
-        ("tokens.txt","A8E0E4EC53810E433789B54A5C0134A7EAA2FFCA595A6334D54C00DA858841D3")
-    ];
+    private static readonly Dictionary<string, string> Files = ReadChecksums();
 
-    public static bool Installed => Files.All(f => File.Exists(Model(f.Name)));
+    private static Dictionary<string, string> ReadChecksums()
+    {
+        using var stream = typeof(SpeechDecoder).Assembly.GetManifestResourceStream("VoxFloat.ModelChecksums.json")
+            ?? throw new InvalidDataException("缺少内置模型清单。");
+        return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
+            ?? throw new InvalidDataException("无法读取内置模型清单。");
+    }
+
+    public static bool Installed => Files.Keys.All(name => File.Exists(Model(name)));
     private static string Model(string name) => Path.Combine(AppContext.BaseDirectory, "models", name);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetACP();
 
     public SpeechDecoder(int threads, Action<Transcript> publish, SpeechOptions? options = null)
     {
         options ??= new SpeechOptions();
-        _captions = new SpeechSegmenter(options, publish);
-        foreach (var file in Files)
+        // sherpa-onnx 1.12.39 marshals Windows paths and HotwordsBuf using LPStr.
+        // Both shipped executables opt into UTF-8 in their manifest. A different
+        // host (e.g. dotnet.exe) may not. Reject incompatible input before it
+        // reaches the native decoder, which can fail fast on invalid paths.
+        if (GetACP() != 65001 && (!Ascii.IsValid(AppContext.BaseDirectory) || !Ascii.IsValid(options.Hotwords)))
+            throw new InvalidOperationException("当前启动方式不支持中文路径或热词。请直接打开 VoxFloat.exe。");
+        _captions = new SpeechSegmenter(options, t => publish(t with { CaptureEpoch = _captureEpoch }));
+        foreach (var (name, hash) in Files)
         {
-            using var data = File.OpenRead(Model(file.Name));
-            if (Convert.ToHexString(SHA256.HashData(data)) != file.Hash)
+            using var data = File.OpenRead(Model(name));
+            if (Convert.ToHexString(SHA256.HashData(data)) != hash)
                 throw new InvalidDataException("模型文件校验失败，请重新获取 models 目录。");
         }
         // INT8 encoder + FP32 decoder and joiner avoid repetition seen with all-INT8 on Mandarin.
         var config = new OnlineRecognizerConfig();
         config.FeatConfig.SampleRate = 16000;
         config.FeatConfig.FeatureDim = 80;
-        config.ModelConfig.Transducer.Encoder = Model(Files[0].Name);
-        config.ModelConfig.Transducer.Decoder = Model(Files[1].Name);
-        config.ModelConfig.Transducer.Joiner = Model(Files[2].Name);
+        config.ModelConfig.Transducer.Encoder = Model("encoder-epoch-99-avg-1.int8.onnx");
+        config.ModelConfig.Transducer.Decoder = Model("decoder-epoch-99-avg-1.onnx");
+        config.ModelConfig.Transducer.Joiner = Model("joiner-epoch-99-avg-1.onnx");
         config.ModelConfig.Tokens = Model("tokens.txt");
         config.ModelConfig.Provider = "cpu";
         config.ModelConfig.NumThreads = Math.Clamp(threads, 1, 3);
@@ -55,8 +74,36 @@ internal sealed class SpeechDecoder : IDisposable
         // Normal reading breaks happen in managed code, without resetting the model
         // mid-word. Bound native state for pathological, uninterrupted streams.
         config.Rule3MinUtteranceLength = 90;
-        _recognizer = new OnlineRecognizer(config);
+        _recognizer = CreateRecognizer(config, options);
         _stream = _recognizer.CreateStream();
+    }
+
+    private static OnlineRecognizer CreateRecognizer(OnlineRecognizerConfig config, SpeechOptions options)
+    {
+        if (!options.Accurate || options.Hotwords.Length == 0) return new OnlineRecognizer(config);
+        config.ModelConfig.ModelingUnit = "cjkchar+bpe";
+        config.ModelConfig.BpeVocab = Model("bpe.vocab");
+        config.HotwordsScore = 1.5f;
+        config.HotwordsBuf = options.Hotwords;
+        config.HotwordsBufSize = Encoding.UTF8.GetByteCount(options.Hotwords);
+        return new OnlineRecognizer(config);
+    }
+
+    internal void FeedCaptured(float[] samples, int epoch)
+    {
+        if (epoch != _captureEpoch)
+        {
+            // Enabling sharing mid-session must isolate even a cold-start backlog that
+            // has produced no partial yet. Drain it locally, then start a fresh stream.
+            Finish();
+            var next = _recognizer.CreateStream();
+            _stream.Dispose();
+            _stream = next;
+            _captureEpoch = epoch;
+            _silentFrames = 0;
+            _finished = false;
+        }
+        Feed(samples);
     }
 
     public void Feed(float[] samples)

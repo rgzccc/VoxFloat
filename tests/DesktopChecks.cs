@@ -31,9 +31,8 @@ internal static class DesktopChecks
             _ = new MonoConverter(recorder.WaveFormat);
         }
 
-        var app = new App();
-        app.InitializeComponent();
-        var main = new MainWindow { Left = -10000, Top = -10000, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false };
+        var app = VisualChecks.CreateTestApplication();
+        var main = new MainWindow(snapshot: true, testDesktop: true) { Left = -10000, Top = -10000, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false };
         main.Show();
         main.UpdateLayout();
         var root = (FrameworkElement)main.FindName("Root");
@@ -60,9 +59,25 @@ internal static class DesktopChecks
         overlay.Live.Clear();
         overlay.UpdateVisibility();
         Check(!overlay.IsVisible, "empty overlay visible");
+        main.RoomButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        main.RoomView.TrialButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(main.PreviewBoard.Lanes == 4 && !overlay.IsVisible, "offline room preview");
+        demo.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        overlay.UpdateLayout();
+        overlay.Board.Frame(overlay.Live.Scene.LastUpdate + 1);
+        VisualChecks.Save(overlay.Board, "trial-overlay");
+        Check(overlay.Board.Lanes == 4 && overlay.Board.Rows == 2 && overlay.IsVisible && PassThrough(), "four speakers on desktop");
+        main.Classic.IsChecked = true;
+        Check(overlay.Board.Lanes == 1 && !overlay.IsVisible, "offline trial cleanup");
         ((Button)main.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Check(((StackPanel)main.FindName("Shortcuts")).Children.Count == 4, "hotkeys not constructed");
         VisualChecks.Save(root, "native-options");
+        main.GameMode.IsChecked = true;
+        main.GameMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(main.Shortcuts.Children.Count == 0 && main.LaunchKeys.Visibility == Visibility.Collapsed && !main.KeysEnabled.IsEnabled, "compatibility mode");
+        main.GameMode.IsChecked = false;
+        main.GameMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(main.Shortcuts.Children.Count == 4 && main.KeysEnabled.IsEnabled, "re-register shortcuts");
         Console.WriteLine("PASS: native window lifecycle, topmost, visibility, placement, click-through, tray and hotkey setup");
         app.Shutdown();
     }

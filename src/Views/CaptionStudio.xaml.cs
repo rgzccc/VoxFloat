@@ -9,10 +9,12 @@ public partial class CaptionStudio : UserControl
     internal event Action? Edited, Done, PreviewExit, OpenWords, PageChanged;
     internal bool ColorPickerOpen => FirstColor.Picker.IsOpen || LastColor.Picker.IsOpen || Stroke.Picker.IsOpen;
     internal bool SpeechSelected => SpeechTab.IsChecked == true;
+    private static readonly string[] StyleIds = ["classic", "floating", "pulse", "bubble", "comic"];
 
     public CaptionStudio()
     {
         InitializeComponent();
+        StyleMenu.ItemsSource = new[] { "经典", "灵动 3D", "重音", "气泡", "漫画" };
         FontsList.ItemsSource = new[] { "微软雅黑", "等线", "黑体" };
         foreach (var field in new[] { FirstColor, LastColor, Stroke })
             field.Edited += _ => Apply();
@@ -79,7 +81,8 @@ public partial class CaptionStudio : UserControl
 
     private void LoadMotion(Preferences p)
     {
-        Enable3D.IsChecked = p.Animated;
+        StyleMenu.SelectedIndex = Array.IndexOf(StyleIds, p.StyleId);
+        Effects.IsChecked = p.WordEffects;
         Spread.Value = p.Spread * 100;
         Burst.Value = p.BurstSpeed * 100;
         Gravity.Value = p.Gravity * 100;
@@ -107,7 +110,7 @@ public partial class CaptionStudio : UserControl
         _prefs.LightFace = Regular.IsChecked == true;
         _prefs.Typeface = FontsList.SelectedIndex;
         _prefs.Backplate = Backplate.IsChecked == true;
-        if (_prefs.Animated != Enable3D.IsChecked) _prefs.Animated = Enable3D.IsChecked == true;
+        _prefs.WordEffects = Effects.IsChecked == true;
         _prefs.Spread = Spread.Value / 100;
         _prefs.BurstSpeed = Burst.Value / 100;
         _prefs.Gravity = Gravity.Value / 100;
@@ -134,16 +137,39 @@ public partial class CaptionStudio : UserControl
         SpreadValue.Text = $"{_prefs.Spread:0.00}×";
         BurstValue.Text = $"{_prefs.BurstSpeed:0.00}×";
         GravityValue.Text = $"{_prefs.Gravity:0.00}×";
-        Forces.IsEnabled = Follow.IsEnabled = _prefs.Animated;
-        Forces.Opacity = _prefs.Animated ? 1 : .45;
-        TestExit.IsEnabled = _prefs.Animated && !_busy;
-        TiltHint.Text = !_prefs.Animated ? "开启灵动 3D 后，可以调整散落和倾斜效果。" :
-            "在预览区移动鼠标，字幕会轻轻向指针倾斜。桌面字幕也会跟随，仍可点击下方窗口。";
+        var style = CaptionStyle.From(_prefs);
+        Backplate.IsEnabled = style is not PanelStyle;
+        Backplate.Content = Backplate.IsEnabled ? "深色半透明底板" : "当前样式自带底板";
+        Forces.Visibility = _prefs.Animated ? Visibility.Visible : Visibility.Collapsed;
+        MotionInfo.Visibility = _prefs.Animated ? Visibility.Collapsed : Visibility.Visible;
+        (MotionTitle.Text, MotionDescription.Text) = _prefs.StyleId switch
+        {
+            "pulse" => ("斜向入场 · 快速散开", "加重立体字和句尾语气。词库中的高亮词会保留专属颜色，确认后再做短促的重音动作。"),
+            "bubble" => ("弹性展开 · 向上飘散", "气泡随文字宽度伸展，确认后的整句一起上浮。在多人房间中，每个人有独立的气泡。"),
+            "comic" => ("切角对白 · 横向滑出", "名牌和文字同步进入。在房间中，名牌会换成说话人的昵称。"),
+            _ => ("直接出现 · 轻柔淡出", "适合长时间阅读。关闭词条与重音效果后，所有文字使用相同的配色。")
+        };
+        Follow.IsEnabled = style.SupportsPointer && !_prefs.GameMode;
+        TestExit.IsEnabled = !_busy;
+        TestExit.Content = _prefs.Animated ? "试播散落" : "试播退场";
+        TiltHint.Text = _prefs.GameMode ? "游戏兼容模式已暂停指针跟随。" : !style.SupportsPointer ?
+            "灵动 3D 和重音支持指针跟随。" : "移动鼠标，预览和桌面字幕会向指针轻轻倾斜。";
         LineLimitValue.Text = $"{_prefs.MaxChars} 字";
         PauseValue.Text = $"{_prefs.PauseSeconds:0.00} s";
         DurationValue.Text = $"{_prefs.MaxSeconds:0} s";
         TimingHint.Text = _busy ? "排版实时更新，识别设置与纠正词在下次开始时生效。" :
-            "给人名、术语等常见误听添加替换规则。";
+            _prefs.Accurate ? "热词增强可提高专名的识别机会。" : "快速模式仅应用词库的显示纠正。";
+    }
+
+    private void SelectMotion(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncing || StyleMenu.SelectedIndex < 0) return;
+        _syncing = true;
+        _prefs.SelectStyle(StyleIds[StyleMenu.SelectedIndex]);
+        LoadPaint(_prefs);
+        _syncing = false;
+        Apply();
+        PageChanged?.Invoke();
     }
 
     private void SetPaint(Preferences preset)
@@ -166,8 +192,13 @@ public partial class CaptionStudio : UserControl
     {
         _syncing = true;
         if (SpeechSelected) LoadSpeech(new());
-        else if (MotionTab.IsChecked == true) LoadMotion(new());
-        else LoadPaint(new());
+        else if (MotionTab.IsChecked == true) LoadMotion(new() { StyleId = _prefs.StyleId });
+        else
+        {
+            var reset = new Preferences();
+            CaptionPaint.Default(_prefs.StyleId).Apply(reset);
+            LoadPaint(reset);
+        }
         _syncing = false;
         Apply();
     }

@@ -11,16 +11,50 @@ internal static class DemoGif
     // Add a loop and explicit frame delays for each stage of the animation.
     public static void Export(FrameworkElement stage, CaptionSurface surface)
     {
-        Directory.CreateDirectory("docs");
-        using var writer = new BinaryWriter(File.Create("docs/motion.gif"));
         surface.Clear();
         surface.Configure(new() { FollowMouse = true }, 0);
         surface.Feed(new("听，星星在说话。", true), 0);
         var fall = surface.Scene.Phrases.Single().FallAt;
+        Encode(stage, "motion", surface.Frame, Frame =>
+        {
+            Frame(.8, 20, true);
+            surface.SetPointer(new Vector(-.86, .70));
+            for (int i = 1; i <= 13; ++i) Frame(1 + .04 * i, 4);
+            surface.SetPointer(default);
+            for (int i = 1; i <= 13; ++i) Frame(1.52 + .04 * i, 4);
+            for (int i = 0; i < 37; ++i) Frame(fall + .04 * i, 4);
+            Frame(fall + 1.6, 32);
+            surface.Feed(new("听，星星在说话。", true), 0);
+            for (int i = 0; i < 19; ++i) Frame(.04 * i, 4);
+            Frame(.8, 24);
+        });
+        surface.Configure(new(), 1);
+    }
+
+    public static void ExportRoom(FrameworkElement stage, CaptionBoard board, CaptionSurface local, Action replay)
+    {
+        var origin = local.Scene.LastUpdate;
+        Encode(stage, "room", t => board.Frame(origin + t), Frame =>
+        {
+            Frame(1, 95, true);
+            for (int i = 0; i < 90; ++i) Frame(1.95 + .04 * i, 4);
+            Frame(5.62, 22);
+            replay();
+            origin = local.Scene.LastUpdate;
+            for (int i = 0; i < 25; ++i) Frame(.04 * i, 4);
+        });
+    }
+
+    private delegate void SampleFrame(double time, ushort delay, bool first = false);
+
+    private static void Encode(FrameworkElement stage, string name, Action<double> draw, Action<SampleFrame> play)
+    {
+        Directory.CreateDirectory("docs");
+        using var writer = new BinaryWriter(File.Create($"docs/{name}.gif"));
         int width = (int)stage.ActualWidth, height = (int)stage.ActualHeight;
         void Render(double t)
         {
-            surface.Frame(t);
+            draw(t);
             stage.UpdateLayout();
         }
         BitmapSource Capture()
@@ -104,17 +138,7 @@ internal static class DemoGif
             else writer.Write(gif[offset+9]);
             writer.Write(gif, offset+10, gif.Length-offset-11);
         }
-        Frame(.8, 20, true);
-        surface.SetPointer(new Vector(-.86, .70));
-        for (int i = 1; i <= 13; ++i) Frame(1 + .04 * i, 4);
-        surface.SetPointer(default);
-        for (int i = 1; i <= 13; ++i) Frame(1.52 + .04 * i, 4);
-        for (int i = 0; i < 37; ++i) Frame(fall + .04 * i, 4);
-        Frame(fall + 1.6, 32);
-        surface.Feed(new("听，星星在说话。", true), 0);
-        for (int i = 0; i < 19; ++i) Frame(.04 * i, 4);
-        Frame(.8, 24);
-        surface.Configure(new(), 1);
+        play(Frame);
         writer.Write((byte)0x3b);
     }
 }

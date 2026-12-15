@@ -2,7 +2,7 @@ namespace VoxFloat.Audio;
 
 /// <summary>Per-session preferences. A reading break does not reset the acoustic model.</summary>
 internal sealed record SpeechOptions(double PauseSeconds = .65, double MaxSeconds = 6,
-                                     bool Intonation = true, bool Accurate = true);
+                                     bool Intonation = true, bool Accurate = true, string Hotwords = "");
 
 /// <summary>
 /// The streaming recognizer emits cumulative hypotheses. Commit at a new word boundary

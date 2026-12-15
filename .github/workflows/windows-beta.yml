@@ -36,8 +36,10 @@ jobs:
           dotnet build VoxFloat.slnx -c Release
           $check = './tests/bin/Release/net10.0-windows/win-x64/VoxFloat.Checks.exe'
           & $check --unit
+          & $check --rooms
           & $check --pipeline
           & $check --continuous
+          & $check --continuous --fast
       - name: Package and verify on Windows
         run: |
           ./scripts/Publish.ps1 -OutputDir ./dist/beta -Tag $env:GITHUB_REF_NAME

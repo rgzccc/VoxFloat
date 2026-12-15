@@ -25,7 +25,7 @@
    <Border Style="{StaticResource SegmentBox}" Width="380" Height="42">
      <UniformGrid Columns="3">
        <RadioButton x:Name="PaintTab" Content="文字外观" Checked="TabChanged"/>
-       <RadioButton x:Name="MotionTab" Content="立体动效" Checked="TabChanged"/>
+       <RadioButton x:Name="MotionTab" Content="字幕动效" Checked="TabChanged"/>
        <RadioButton x:Name="SpeechTab" Content="断句与识别" Checked="TabChanged"/>
      </UniformGrid>
    </Border>
@@ -88,7 +88,16 @@
      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="51"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <Grid>
        <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition/></Grid.RowDefinitions>
-       <CheckBox x:Name="Enable3D" Content="灵动 3D" Click="Changed" FontWeight="SemiBold"/>
+       <Grid>
+         <TextBlock Style="{StaticResource Label}" Text="字幕样式"/>
+         <ComboBox x:Name="StyleMenu" Margin="90,0,0,0" SelectionChanged="SelectMotion" AutomationProperties.Name="字幕样式"/>
+       </Grid>
+       <Border x:Name="MotionInfo" Grid.Row="1" Style="{StaticResource Inset}" Margin="0,14,0,0">
+         <StackPanel VerticalAlignment="Center">
+           <TextBlock x:Name="MotionTitle" Style="{StaticResource Heading}" Margin="0,0,0,8" FontSize="15"/>
+           <TextBlock x:Name="MotionDescription" Style="{StaticResource Note}"/>
+         </StackPanel>
+       </Border>
        <UniformGrid x:Name="Forces" Grid.Row="1" Rows="3">
          <Grid>
            <TextBlock Style="{StaticResource Label}" Text="散开幅度"/>
@@ -109,13 +118,16 @@
      </Grid>
      <Grid Grid.Column="2">
        <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="68"/><RowDefinition Height="53"/><RowDefinition/></Grid.RowDefinitions>
-       <CheckBox x:Name="Follow" Content="跟随鼠标倾斜" Click="Changed"/>
-       <TextBlock Grid.Row="1" Style="{StaticResource Note}" x:Name="TiltHint" Margin="0,6,0,0"/>
+       <CheckBox x:Name="Effects" Content="词条与重音效果" Click="Changed" ToolTip="显示词库的高亮、彩虹波动和冲击放大"/>
+       <StackPanel Grid.Row="1">
+         <CheckBox x:Name="Follow" Content="跟随鼠标倾斜" Click="Changed"/>
+         <TextBlock Style="{StaticResource Note}" x:Name="TiltHint"/>
+       </StackPanel>
        <Grid Grid.Row="2">
          <TextBlock Text="退场预览" Style="{StaticResource Heading}" FontSize="14"/>
          <Button x:Name="TestExit" Click="TryExit" Background="#EEF0FF" Foreground="{StaticResource Accent}" Content="试播散落" Height="34" HorizontalAlignment="Right" Padding="16,0"/>
        </Grid>
-       <TextBlock Grid.Row="3" Style="{StaticResource Note}" Text="跳过等待，直接查看散落。识别确认、文字落位后才开始计时，停留时长可在主界面调整。"/>
+       <TextBlock Grid.Row="3" Style="{StaticResource Note}" Text="跳过等待，直接预览退场。识别确认、文字落位后才开始计时，停留时长可在主界面调整。"/>
      </Grid>
    </Grid>
    <Grid Grid.Row="2" x:Name="SpeechPage" Visibility="Collapsed">
@@ -158,7 +170,7 @@
        <TextBlock Grid.Row="2" Style="{StaticResource Note}" Text="结合音高、音量、时长和用词判断语气。&#10;例如「嗯——」「真的吗？！」。"/>
        <Grid Grid.Row="3">
          <TextBlock x:Name="TimingHint" Style="{StaticResource Note}" VerticalAlignment="Center" MaxWidth="239" HorizontalAlignment="Left"/>
-         <Button Content="词语纠正" x:Name="Corrections" Click="EditWords" Background="#EEF0FF" Foreground="{StaticResource Accent}" Height="34" HorizontalAlignment="Right" Padding="16,0"/>
+         <Button Content="管理词库" x:Name="Corrections" Click="EditWords" Background="#EEF0FF" Foreground="{StaticResource Accent}" Height="34" HorizontalAlignment="Right" Padding="16,0"/>
        </Grid>
      </Grid>
    </Grid>

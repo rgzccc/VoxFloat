@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>0.2.0-beta.1</Version>
+    <Version>0.3.0-beta.1</Version>
     <PublishRuntimeVersion>10.0.16</PublishRuntimeVersion>
     <Company>rgzccc</Company>
     <Copyright>Copyright © 2026 VoxFloat contributors</Copyright>
@@ -30,6 +30,9 @@
       <Private>true</Private>
     </Reference>
     <Content Include="..\CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\docs\词库示例.csv" Link="词库示例.csv" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Audio\ModelChecksums.json" LogicalName="VoxFloat.ModelChecksums.json" />
+    <Content Include="..\models\bpe.vocab" Link="models\bpe.vocab" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\VoxFloat.ico;Assets\Dusk.png" />
     <Content Include="..\models\encoder-epoch-99-avg-1.int8.onnx;..\models\decoder-epoch-99-avg-1.onnx;..\models\joiner-epoch-99-avg-1.onnx;..\models\tokens.txt" Link="models\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

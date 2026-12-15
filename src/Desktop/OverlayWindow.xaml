@@ -3,7 +3,9 @@
         WindowStyle="None" ResizeMode="NoResize" Background="Transparent" AllowsTransparency="True"
         FontFamily="Segoe UI, Microsoft YaHei UI" UseLayoutRounding="True" Width="1060" Height="280">
   <Grid>
-    <c:CaptionSurface x:Name="Live" IsHitTestVisible="False"/>
+    <c:CaptionBoard x:Name="Board" IsHitTestVisible="False">
+      <c:CaptionSurface x:Name="Live" IsHitTestVisible="False"/>
+    </c:CaptionBoard>
     <Border x:Name="Handle" Visibility="Collapsed" CornerRadius="12" Background="#3B171933"
             BorderThickness="1" BorderBrush="#BFCAD2FA" MouseLeftButtonDown="Drag" Cursor="SizeAll">
       <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">

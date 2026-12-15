@@ -13,6 +13,27 @@ internal static class StyleChecks
     internal static void Run()
     {
         var p = new Preferences { MaxChars = 8, Hold = 1.4 };
+        foreach (string id in new[] { "pulse", "comic", "bubble" })
+        {
+            p.SelectStyle(id);
+            var newStyle = CaptionStyle.From(p);
+            Assert(newStyle.Id == id && !p.Animated, "new styles must remain distinct");
+            var marked = new CaptionScene();
+            marked.Feed(new("彩虹", false, [new(0, 2, VoxFloat.Vocabulary.WordEffect.Rainbow)]), 0, p);
+            var updated = marked.Phrases[0];
+            Assert(updated.Letters[1].EffectIndex == 1 && double.IsInfinity(updated.FallAt), "mark during update");
+            marked.Feed(new("彩虹", true, [new(1, 1, VoxFloat.Vocabulary.WordEffect.Punch)]), 1, p);
+            Assert(updated.Letters[0].Effect == VoxFloat.Vocabulary.WordEffect.None && updated.Letters[0].Birth == 0
+                && updated.FallAt >= 1.38 + p.Hold && marked.NextFrameAt(1.1, newStyle) == 1.1, "confirm effect lifecycle");
+            marked.Prune(5, newStyle);
+            Assert(marked.Phrases.Count == 0, "style cleanup");
+        }
+        p.PrimaryColor = "#abcdea";
+        p.SelectStyle("floating");
+        Assert(p.PrimaryColor == new Preferences().PrimaryColor, "restore original painting");
+        p.SelectStyle("bubble");
+        Assert(p.PrimaryColor == "#abcdea", "persist bubble painting");
+        p.SelectStyle("floating");
         Assert(CaptionStyle.IsKnown("classic") && CaptionStyle.IsKnown("floating")
             && !CaptionStyle.IsKnown(null) && !CaptionStyle.IsKnown("other"), "invalid style registry");
         p.StyleId = "classic";

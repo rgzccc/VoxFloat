@@ -30,6 +30,8 @@ internal record DeviceEntry(string Id, string Name)
 internal sealed class LiveSession(Source source, int threads, Action<Transcript> publish, Action<string> started, SpeechOptions? options = null)
 {
     private float _peak;
+    private int _requestedEpoch;
+    internal int BeginSharedSegment() => Interlocked.Increment(ref _requestedEpoch);
     public float Level => Interlocked.Exchange(ref _peak, 0);
     public Task RunAsync(CancellationToken stop) =>
         Task.Factory.StartNew(() => Run(stop), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -75,7 +77,8 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
     internal void Pump(IWaveIn capture, string label, Lazy<SpeechDecoder> pending, CancellationToken stop, Func<bool> deviceChanged)
     {
         // The capture callback only converts & queues. Bound latency if decoding falls behind.
-        using var blocks = new BlockingCollection<float[]>(800);
+        using var blocks = new BlockingCollection<(float[] Samples, int Epoch)>(800);
+        int captureEpoch = Volatile.Read(ref _requestedEpoch);
         int bufferedSamples = 0;
         var converter = new MonoConverter(capture.WaveFormat);
         Exception? failure = null;
@@ -84,12 +87,16 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
         {
             try
             {
+                // A callback can straddle the instant the switch was pressed. Keep
+                // that block private too, and tag subsequent blocks at capture time.
+                int epoch = captureEpoch;
+                captureEpoch = Volatile.Read(ref _requestedEpoch);
                 var mono = converter.ConvertBlock(args.Buffer, args.BytesRecorded);
                 if (mono.Length == 0) return;
                 float peak = 0;
                 foreach (var f in mono) peak = Math.Max(peak, Math.Abs(f));
                 _peak = Math.Max(_peak, peak);
-                if (Interlocked.Add(ref bufferedSamples, mono.Length) > 16000 * 8 || !blocks.TryAdd(mono))
+                if (Interlocked.Add(ref bufferedSamples, mono.Length) > 16000 * 8 || !blocks.TryAdd((mono, epoch)))
                     Interlocked.Exchange(ref failure, new InvalidOperationException("识别速度不足，请关闭高负载程序后重试。"));
             }
             catch (Exception e) { Interlocked.Exchange(ref failure, e); }
@@ -114,10 +121,10 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
             var waiting = false;
             while (!stop.IsCancellationRequested)
             {
-                if (blocks.TryTake(out var samples, waiting ? 100 : 180))
+                if (blocks.TryTake(out var block, waiting ? 100 : 180))
                 {
-                    Interlocked.Add(ref bufferedSamples, -samples.Length);
-                    decoder.Feed(samples);
+                    Interlocked.Add(ref bufferedSamples, -block.Samples.Length);
+                    decoder.FeedCaptured(block.Samples, block.Epoch);
                     waiting = false;
                 }
                 else
@@ -149,7 +156,7 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
             if (!stop.IsCancellationRequested) capture.StopRecording();
             ended.Task.Wait(TimeSpan.FromSeconds(2));
         }
-        while (blocks.TryTake(out var last)) decoder.Feed(last);
+        while (blocks.TryTake(out var last)) decoder.FeedCaptured(last.Samples, last.Epoch);
         if (!stop.IsCancellationRequested) decoder.Feed(new float[32000]);
     }
 }

@@ -40,11 +40,21 @@ function Test-App([string]$Folder) {
     if ($build.Split('+')[0] -cne $version -or ($Commit -and $build -cne "$version+$Commit")) {
         throw "Unexpected product version $build"
     }
-    foreach ($name in 'coreclr.dll','hostfxr.dll','PresentationFramework.dll','QUICKSTART.txt','THIRD-PARTY.md','licenses\model.md','CHANGELOG.md') {
+    foreach ($name in 'coreclr.dll','hostfxr.dll','PresentationFramework.dll','QUICKSTART.txt','THIRD-PARTY.md','licenses\model.md','CHANGELOG.md','词库示例.csv','models\bpe.vocab') {
         if (!(Test-Path -LiteralPath "$Folder\$name" -PathType Leaf)) { throw "Missing $name" }
     }
-    Invoke-PackageProcess $app.FullName ('--self-test "' + $wave + '"')
-    Write-Host "PASS WPF, local model, WAV partial/final recognition, subtitle pixels: $build ($Folder)"
+    $priorTemp = $env:TEMP
+    $priorTmp = $env:TMP
+    $scratch = New-Item -Path "$work\词库 临时目录" -ItemType Directory -Force
+    try {
+        $env:TEMP = $env:TMP = $scratch.FullName
+        Invoke-PackageProcess $app.FullName ('--self-test "' + $wave + '"')
+        if (Get-ChildItem -LiteralPath $scratch.FullName -Filter 'voxfloat-*.txt') { throw 'Hotwords cleanup failed' }
+    } finally {
+        $env:TEMP = $priorTemp
+        $env:TMP = $priorTmp
+    }
+    Write-Host "PASS WPF, bilingual hotwords, WAV partial/final recognition, subtitle pixels: $build ($Folder)"
 }
 
 function Test-InstalledFiles {
@@ -71,7 +81,7 @@ if (!$Install) { return }
 if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $startMenu)) { throw 'Use a clean Windows account to avoid changing an existing installation.' }
 $preferences = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'VoxFloat'
 function Get-PreferenceHashes {
-    foreach ($file in 'settings.json','settings-v2.json') {
+    foreach ($file in 'settings.json','settings-v2.json','settings-v3.json') {
         if (Test-Path -LiteralPath "$preferences\$file") { (Get-FileHash -LiteralPath "$preferences\$file").Hash }
     }
 }

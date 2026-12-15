@@ -3,6 +3,7 @@
   <SolidColorBrush x:Key="Muted" Color="#69738B"/>
   <SolidColorBrush x:Key="Accent" Color="#5055EC"/>
   <SolidColorBrush x:Key="Line" Color="#E4E8F1"/>
+  <Geometry x:Key="PeopleIcon">M3 20 V18 Q3 14 9 14 Q15 14 15 18 V20 M9 3 A4 4 0 1 1 8.99 3 M16 4 Q22 8 16 11 M18 14 Q22 15 22 20</Geometry>
   <LinearGradientBrush x:Key="Indigo" StartPoint="0,0" EndPoint="1,1">
     <GradientStop Color="#506DFB" Offset="0"/>
     <GradientStop Color="#5944E7" Offset="1"/>
@@ -46,6 +47,50 @@
     </Setter>
   </Style>
   <Style TargetType="Button" BasedOn="{StaticResource Base}"/>
+  <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource Base}">
+    <Setter Property="Background" Value="{StaticResource Indigo}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="MinWidth" Value="96"/>
+    <Setter Property="Height" Value="37"/>
+    <Setter Property="Padding" Value="14,0"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="SoftButton" TargetType="Button" BasedOn="{StaticResource Base}">
+    <Setter Property="Background" Value="#EEF0FF"/>
+    <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+    <Setter Property="Padding" Value="13,0"/>
+    <Setter Property="Height" Value="35"/>
+  </Style>
+  <Style x:Key="Field" TargetType="TextBox">
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Height" Value="39"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Padding" Value="11,0"/>
+    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
+    <Setter Property="SelectionBrush" Value="#8996FF"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Frame" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Background="#F9FAFE">
+            <Grid>
+              <TextBlock x:Name="Hint" Margin="{TemplateBinding Padding}" Text="{TemplateBinding Tag}" Foreground="#8490A8"
+                         IsHitTestVisible="False" VerticalAlignment="Center" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Text" Value=""><Setter TargetName="Hint" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Frame" Property="BorderBrush" Value="#878CFF"/>
+              <Setter TargetName="Frame" Property="Background" Value="White"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".55"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="Button" x:Key="Chrome" BasedOn="{StaticResource Base}">
     <Setter Property="Height" Value="34"/>
     <Setter Property="Width" Value="36"/>

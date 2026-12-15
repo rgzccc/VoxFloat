@@ -10,7 +10,7 @@ internal sealed class GlyphCache
     private readonly record struct Material(double Size, double Dpi, int Typeface, bool LightFace, bool HasDepth,
         string FillMode, string Primary, string Secondary, double Blend, string Outline, double Stroke);
     private readonly record struct Face(Rect Bounds, BitmapSource? Image, BitmapSource? Edge);
-    private readonly Dictionary<string, Face> _faces = [];
+    private readonly Dictionary<(string Text, int Ink), Face> _faces = [];
     private readonly Dictionary<string, double> _advances = [];
     private Material _key;
     private long _pixels;
@@ -20,6 +20,12 @@ internal sealed class GlyphCache
     private Pen? _rim;
     private Pen? _side;
     private static readonly Brush EdgePaint = CreateFill("vertical", "#604074", "#1C173D", 1);
+    private static readonly Brush[] Accents = [
+        CreateFill("vertical", "#FFF493", "#FFAD30", .6), ColorBrush("#FF5F74"),
+        ColorBrush("#FF89C3"), ColorBrush("#FFAE62"), ColorBrush("#FFF281"),
+        ColorBrush("#79F4BD"), ColorBrush("#67E7FF"), ColorBrush("#BBA4FF")
+    ];
+    private static readonly Pen AccentEdge = new(ColorBrush("#AC271D41"), 1.8) { LineJoin = PenLineJoin.Round };
 
     public static SolidColorBrush ColorBrush(string hex)
     {
@@ -89,16 +95,16 @@ internal sealed class GlyphCache
         var active = phrases.SelectMany(p => p.Letters).Where(c => c.Visible).Select(c => c.Text).ToHashSet();
         foreach (var (text, face) in _faces)
         {
-            if (active.Contains(text)) continue;
+            if (active.Contains(text.Text)) continue;
             if (face.Image is { } image)
                 _pixels -= (long)image.PixelWidth * image.PixelHeight * (_key.HasDepth ? 2 : 1);
             _faces.Remove(text);
         }
     }
 
-    public void Draw(DrawingContext dc, string text, ProjectedGlyph projected)
+    public void Draw(DrawingContext dc, string text, ProjectedGlyph projected, int ink = 0)
     {
-        var face = Get(text);
+        var face = Get(text, ink);
         var basis = projected.Basis;
         if (face.Image == null || Math.Abs(basis.Determinant) < .001) return;
         dc.PushTransform(new MatrixTransform(basis));
@@ -136,15 +142,15 @@ internal sealed class GlyphCache
         dc.Pop();
     }
 
-    private Face Get(string text)
+    private Face Get(string text, int ink)
     {
-        if (_faces.TryGetValue(text, out var face)) return face;
+        if (_faces.TryGetValue((text, ink), out var face)) return face;
         double size = _key.Size;
         var ft = Format(text);
         double w = ft.WidthIncludingTrailingWhitespace;
 
         var path = ft.BuildGeometry(new Point(-w * .5, -ft.Height * .5));
-        if (path.Bounds.IsEmpty) return _faces[text] = default;
+        if (path.Bounds.IsEmpty) return _faces[(text, ink)] = default;
         var area = path.Bounds;
         double pad = _key.Stroke + size * .035 + 1;
         area.Inflate(pad, pad);
@@ -162,8 +168,9 @@ internal sealed class GlyphCache
                 else
                 {
                     // Keep the fill intact even with large outlines on complex CJK letters.
-                    if (_rim != null) dc.DrawGeometry(_rim.Brush, _rim, path);
-                    dc.DrawGeometry(_paint, null, path);
+                    var rim = ink != 0 && _key.Stroke < 1 ? AccentEdge : _rim;
+                    if (rim != null) dc.DrawGeometry(rim.Brush, rim, path);
+                    dc.DrawGeometry(ink == 0 ? _paint : Accents[ink - 1], null, path);
                 }
                 dc.Pop();
             }
@@ -174,6 +181,6 @@ internal sealed class GlyphCache
         }
 
         _pixels += (long)px * py * (_key.HasDepth ? 2 : 1);
-        return _faces[text] = new(area, Rasterize(false), _key.HasDepth ? Rasterize(true) : null);
+        return _faces[(text, ink)] = new(area, Rasterize(false), _key.HasDepth ? Rasterize(true) : null);
     }
 }

@@ -26,6 +26,7 @@ internal static class PreferenceChecks
         var copy = Preferences.Parse(JsonSerializer.Serialize(p));
         Check(copy.FollowMouse && copy.Corrections == p.Corrections, "settings round trip");
         Check(Preferences.Parse("{").MaxChars == new Preferences().MaxChars, "broken config");
+        Check(Preferences.Parse("null").Packs.Count == 3, "null config");
         Check(ColorField.FromHsv(.5, 1, 1) == Colors.Cyan && ColorField.FromHsv(1, 1, 1) == Colors.Red
             && ColorField.FromHsv(.25, .45, 0) == Colors.Black, "HSV picker");
         Check(WordCorrections.TryParse("浮岩=浮言\r\n浮岩软件=VoxFloat\n浮言=测试\ncat=猫\nc++=C++", out var rules, out _),

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using VoxFloat.Captions;
+using VoxFloat.Vocabulary;
 
 namespace VoxFloat;
 
@@ -10,6 +11,16 @@ internal sealed class Preferences
     public string InputId { get; set; } = "";
     public string OutputId { get; set; } = "";
     public string StyleId { get; set; } = "floating";
+    public Dictionary<string, CaptionPaint> Materials { get; set; } = [];
+
+    internal void SelectStyle(string id)
+    {
+        if (!CaptionStyle.IsKnown(id) || StyleId == id) return;
+        static string Group(string style) => style == "classic" ? "floating" : style;
+        Materials[Group(StyleId)] = CaptionPaint.From(this);
+        StyleId = id;
+        (Materials.GetValueOrDefault(Group(id)) ?? CaptionPaint.Default(id)).Apply(this);
+    }
     [JsonIgnore]
     public bool Animated
     {
@@ -33,6 +44,13 @@ internal sealed class Preferences
     public bool Accurate { get; set; } = true;
 
     public string Corrections { get; set; } = "";
+    public List<WordPack> Packs { get; set; } = WordPack.Defaults();
+    public bool WordEffects { get; set; } = true;
+    public bool GameMode { get; set; }
+    public bool DisableKeys { get; set; }
+    public string Nickname { get; set; } = "";
+    public bool SimplePeers { get; set; }
+    public bool RoomRows { get; set; }
 
     public string FillMode { get; set; } = "vertical";
     public string PrimaryColor { get; set; } = "#ED499E";
@@ -56,13 +74,15 @@ internal sealed class Preferences
 
     private static string Folder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoxFloat");
-    private static string FileName => Path.Combine(Folder, "settings-v2.json");
+    private static string FileName => Path.Combine(Folder, "settings-v3.json");
 
     public static Preferences Load()
     {
         try
         {
-            var file = File.Exists(FileName) ? FileName : Path.Combine(Folder, "settings.json");
+            var file = new[] { FileName, Path.Combine(Folder, "settings-v2.json"), Path.Combine(Folder, "settings.json") }
+                .FirstOrDefault(File.Exists);
+            if (file == null) return new();
             return Parse(File.ReadAllText(file));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
@@ -77,9 +97,9 @@ internal sealed class Preferences
         {
             var p = JsonSerializer.Deserialize<Preferences>(json) ?? new();
             using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return new();
             var defaults = new Preferences();
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                !doc.RootElement.TryGetProperty(nameof(FillMode), out _) &&
+            if (!doc.RootElement.TryGetProperty(nameof(FillMode), out _) &&
                 doc.RootElement.TryGetProperty("Ink", out var legacy) && legacy.ValueKind == JsonValueKind.Number &&
                 legacy.TryGetInt32(out int index))
             {
@@ -90,12 +110,13 @@ internal sealed class Preferences
                 p.OutlineWidth = 2;
                 p.LightFace = false;
             }
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                !doc.RootElement.TryGetProperty(nameof(StyleId), out _) &&
+            if (!doc.RootElement.TryGetProperty(nameof(StyleId), out _) &&
                 doc.RootElement.TryGetProperty(nameof(Animated), out var animation) &&
                 animation.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 p.Animated = animation.GetBoolean();
             if (!CaptionStyle.IsKnown(p.StyleId)) p.StyleId = defaults.StyleId;
+            p.Materials = (p.Materials ?? []).Where(kv => CaptionStyle.IsKnown(kv.Key) && kv.Value is { Valid: true })
+                .ToDictionary(kv => kv.Key, kv => kv.Value);
             if (p.FillMode is not ("solid" or "vertical" or "horizontal")) p.FillMode = defaults.FillMode;
             if (!ValidHex(p.PrimaryColor)) p.PrimaryColor = defaults.PrimaryColor;
             if (!ValidHex(p.SecondaryColor)) p.SecondaryColor = defaults.SecondaryColor;
@@ -117,6 +138,11 @@ internal sealed class Preferences
             p.OutputId ??= "";
             p.Monitor ??= "";
             if (p.Corrections == null || !WordCorrections.TryParse(p.Corrections, out _, out _)) p.Corrections = "";
+            if (!WordPack.Plain(p.Nickname, 16)) p.Nickname = "";
+            if (p.Packs == null || !doc.RootElement.TryGetProperty(nameof(Packs), out _))
+                p.Packs = WordPack.Defaults(p.Corrections);
+            try { WordPack.ValidateLibrary(p.Packs); }
+            catch (InvalidDataException) { p.Packs = WordPack.Defaults(); }
             return p;
         }
         catch (JsonException) { return new(); }

@@ -10,7 +10,8 @@ internal abstract class CaptionStyle
     internal static readonly CaptionStyle Classic = new ClassicStyle();
     internal static readonly CaptionStyle Floating = new FloatingStyle();
     private static readonly Dictionary<string, CaptionStyle> Styles =
-        new[] { Classic, Floating }.ToDictionary(style => style.Id, StringComparer.Ordinal);
+        new CaptionStyle[] { Classic, Floating, new PulseStyle(), new BubbleStyle(), new ComicStyle() }
+            .ToDictionary(style => style.Id, StringComparer.Ordinal);
     internal static bool IsKnown(string? id) => id != null && Styles.ContainsKey(id);
     internal static CaptionStyle From(Preferences p) =>
         p.StyleId != null && Styles.TryGetValue(p.StyleId, out var style) ? style : Floating;
@@ -157,7 +158,12 @@ internal readonly struct Camera
 
     internal ProjectedGlyph Project(GlyphPose pose)
     {
-        if (_focal == 0) return new(new Matrix(1, 0, 0, 1, pose.X, pose.Y), default, 0);
+        if (_focal == 0)
+        {
+            var cos = Math.Cos(pose.Roll) * pose.Scale;
+            var sin = Math.Sin(pose.Roll) * pose.Scale;
+            return new(new Matrix(cos, sin, -sin, cos, pose.X, pose.Y), default, 0);
+        }
         var center = Vector3.Transform(new Vector3((float)pose.X, (float)pose.Y, 0), _rotation);
         var axes = Matrix4x4.CreateFromYawPitchRoll((float)pose.Yaw, (float)pose.Pitch,
             (float)pose.Roll) * _rotation;

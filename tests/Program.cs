@@ -10,11 +10,25 @@ class Program
     static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        if (args is ["--room-peer"])
+        {
+            try { return RoomChecks.RunPeer().WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult(); }
+            catch (Exception ex) { Console.Error.WriteLine(ex.GetType().Name); return 1; }
+        }
         SceneChecks.Run();
         StyleChecks.Run();
         SpeechChecks.Run();
         PreferenceChecks.Run();
+        VocabularyChecks.Run();
+        RoomChecks.Unit();
+        if (args.Contains("--room-ui")) return RoomUiChecks.Run();
+        if (args.Contains("--rooms"))
+        {
+            try { RoomChecks.Run().WaitAsync(TimeSpan.FromSeconds(50)).GetAwaiter().GetResult(); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
         if (args.Contains("--unit")) return 0;
+        if (args.Contains("--terms")) { TermChecks.Run(); return 0; }
         if (args.Contains("--continuous")) { ContinuousChecks.Run(!args.Contains("--fast")); return 0; }
         if (args.Contains("--pipeline")) { PipelineChecks.Run(); return 0; }
         if (args.Contains("--desktop")) { DesktopChecks.Run(); return 0; }

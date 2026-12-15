@@ -55,6 +55,59 @@ internal sealed class SyntheticInput(string file, Action complete) : IWaveIn
 
 internal static class PipelineChecks
 {
+    // All the audio is captured before the decoder gets a chance to start.
+    private sealed class BufferedInput(Action enable, Action stop) : IWaveIn
+    {
+        public WaveFormat WaveFormat { get; set; } = new(16000, 16, 1);
+        public event EventHandler<WaveInEventArgs>? DataAvailable;
+        public event EventHandler<StoppedEventArgs>? RecordingStopped;
+        public void StartRecording()
+        {
+            void Push(string path, int count)
+            {
+                using var reader = new WaveFileReader(path);
+                var bytes = new byte[count];
+                int read = reader.Read(bytes, 0, bytes.Length);
+                DataAvailable?.Invoke(this, new WaveInEventArgs(bytes, read));
+            }
+            Push("models/test_wavs/0.wav", 32000 * 2);
+            enable();
+            Push("models/test_wavs/1.wav", 16000); // crosses the consent boundary
+            Push("models/test_wavs/2.wav", 32000 * 5);
+            stop();
+        }
+        public void StopRecording() => RecordingStopped?.Invoke(this, new StoppedEventArgs());
+        public void Dispose() { }
+    }
+
+    private static void BufferedConsent()
+    {
+        using var end = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var events = new List<Transcript>();
+        var sent = new List<VoxFloat.Rooms.RoomCaption>();
+        var publisher = new VoxFloat.Rooms.RoomPublisher(sent.Add);
+        var settings = new VoxFloat.Preferences();
+        var words = new VoxFloat.Vocabulary.Lexicon(settings.Packs);
+        void Emit(Transcript t)
+        {
+            t = words.Apply(t);
+            events.Add(t);
+            publisher.Offer(t, settings, true, events.Count);
+        }
+        var pending = new Lazy<SpeechDecoder>(() => new SpeechDecoder(2, Emit,
+            new SpeechOptions(Hotwords: words.Hotwords)));
+        var session = new LiveSession(new Source(false, ""), 2, Emit, _ => { });
+        using var capture = new BufferedInput(() => publisher.SetSharing(true, session.BeginSharedSegment()), end.Cancel);
+        session.Pump(capture, "cold", pending, end.Token, () => false);
+        using var decoder = pending.Value;
+        decoder.Finish();
+        if (!events.Any(t => t.CaptureEpoch == 0 && t.Final) || !events.Any(t => t.CaptureEpoch == 1 && t.Final)
+            || !sent.Any(t => t.Final) || !events.Where(t => t.CaptureEpoch == 1).Select(t => t.Text)
+                .SequenceEqual(sent.Select(t => t.Text)))
+            throw new Exception("Cold-start capture boundary failed");
+        Console.WriteLine("PASS: bilingual hotwords across the stream reset, pre-consent backlog kept local");
+    }
+
     internal static void Run()
     {
         var file = File.Exists(".work/voices/zh.wav") ? ".work/voices/zh.wav" : "models/test_wavs/2.wav";
@@ -91,5 +144,6 @@ internal static class PipelineChecks
         decoder.Finish();
         if (events.Count == 0 || !events.Last().Final) throw new Exception("Tail lost at stop");
         Console.WriteLine("PASS: stop drains pending speech");
+        BufferedConsent();
     }
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using VoxFloat.Audio;
+using VoxFloat.Vocabulary;
 
 namespace VoxFloat.Captions;
 
@@ -13,6 +14,8 @@ internal sealed class Letter(string text, double birth, int seed)
     public double Width;
     public bool Visible;
     public double Stagger;
+    public WordEffect Effect;
+    public int EffectIndex;
     private Point _start, _target;
     private double _shift;
 
@@ -42,6 +45,7 @@ internal sealed class Phrase
     public double FallAt = double.PositiveInfinity;
     public double Expires { get; private set; } = double.PositiveInfinity;
     public double LastBirth { get; private set; }
+    public double EffectUntil { get; private set; }
     public FallSettings Motion { get; private set; } = new(1, 1, 1);
     public bool Raised { get; private set; }
     private const double OverlapFade = .12;
@@ -90,6 +94,21 @@ internal sealed class Phrase
         fresh.AddRange(Letters.GetRange(Letters.Count - tail, tail));
         Text = transcript.Text;
         Letters = fresh;
+        int offset = 0, index = 0, within = 0;
+        var marks = transcript.Marks ?? [];
+        foreach (var letter in Letters)
+        {
+            while (index < marks.Length && offset >= marks[index].Start + marks[index].Length)
+            {
+                ++index;
+                within = 0;
+            }
+            // Stable letters survive a revision, but an old match may have disappeared.
+            letter.Effect = index < marks.Length && marks[index].Start <= offset
+                ? marks[index].Effect : WordEffect.None;
+            letter.EffectIndex = letter.Effect == WordEffect.None ? 0 : within++;
+            offset += letter.Text.Length;
+        }
         LastBirth = Letters.Max(c => c.Birth);
         if (transcript.Final)
         {
@@ -106,7 +125,9 @@ internal sealed class Phrase
         var style = CaptionStyle.From(settings);
         Motion = FallSettings.From(settings);
         var landed = style.Entrance > 0 ? LastBirth + style.Entrance : confirmed;
-        FallAt = Math.Max(confirmed, landed) + settings.Hold;
+        EffectUntil = settings.WordEffects && (Letters.Any(c => c.Effect is WordEffect.Punch or WordEffect.Rainbow)
+            || style is PulseStyle && (Text.EndsWith('！') || Text.EndsWith('!'))) ? confirmed + .38 : confirmed;
+        FallAt = Math.Max(EffectUntil, landed) + settings.Hold;
         Expires = FallAt + style.Lifetime(Motion);
     }
 }
@@ -162,7 +183,8 @@ internal sealed class CaptionScene
         double next = double.PositiveInfinity;
         foreach (var phrase in Phrases)
         {
-            if (now >= phrase.FallAt || (style.Entrance > 0 && now < phrase.LastBirth + style.Entrance)) return now;
+            if (now >= phrase.FallAt || now < phrase.EffectUntil ||
+                (style.Entrance > 0 && now < phrase.LastBirth + style.Entrance)) return now;
             next = Math.Min(next, phrase.FallAt);
         }
         return next;

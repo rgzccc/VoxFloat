@@ -10,13 +10,17 @@
 
 ## 2. 在本机试制并验证
 
+工作区内尚未提交的试用版本用 `.\scripts\Publish.ps1 -LocalPreview`。此选项使用 `+preview` 标记，避免把当前工作树误标为上一个 Git 提交。预览包仅限本地试用，不能与 `-Tag` 一起使用。以下示例用于已经选定提交的候选版。
+
 ```powershell
 .\scripts\GetModel.ps1
 dotnet build VoxFloat.slnx -c Release
 $check = '.\tests\bin\Release\net10.0-windows\win-x64\VoxFloat.Checks.exe'
 & $check --unit
+& $check --rooms
 & $check --pipeline
 & $check --continuous
+& $check --continuous --fast
 $tag = 'v' + ([xml](Get-Content .\src\VoxFloat.csproj -Raw)).Project.PropertyGroup.Version
 $out = Join-Path $PWD ("dist\trial-" + [guid]::NewGuid().ToString('N'))
 .\scripts\Publish.ps1 -Tag $tag -OutputDir $out
@@ -25,7 +29,11 @@ $out = Join-Path $PWD ("dist\trial-" + [guid]::NewGuid().ToString('N'))
 
 使用干净的测试账号执行 `-Install`。测试先核对 SHA256SUMS.txt，再在中文目录解压便携版，使用实际 EXE 和模型转写中英混合 WAV，并检查字幕像素。它不会启动录音。传入 `-Install` 后还会在当前用户范围安装到随机测试目录，检查卸载注册、开始菜单、逐个文件哈希，再覆盖安装、重新转写和卸载，核对原有偏好文件摘要。已安装或开始菜单存在同名组时会停止安装测试。覆盖安装测试使用同一版本，不等同于真实跨版本升级。测试目录位于 `.work/beta-check-*`，其中的日志便于定位失败。
 
-单独诊断可从 PowerShell 调用 `VoxFloat.exe --self-test "WAV 绝对路径"` 并等待进程退出。0 表示成功，10 为窗口初始化，11 为读取音频，12 为原生库或模型，13 为转写结果，14 为绘制。测试使用离线样音，真实音频设备与多显示器仍需另行实测。
+单独诊断可从 PowerShell 调用 `VoxFloat.exe --self-test "WAV 绝对路径"` 并等待进程退出。0 表示成功，10 为窗口初始化，11 为读取音频，12 为原生库、示例词库、热词或模型，13 为转写结果，14 为单人绘制，15 为四人绘制。脚本使用中文临时目录并检查没有遗留热词文件。自检不连接房间，不采集真实音源。
+
+主程序和检查程序共用 `src/app.manifest` 中的 UTF-8 进程设置。热词通过 UTF-8 内存缓冲区传入原生识别器。用各自的 EXE 做中文路径验收，直接用 `dotnet` 启动 DLL 的宿主可能采用不同的代码页。
+
+本地候选版可省略 `-Install`，只检查两份附件摘要和解压后的程序。运行 `& $check --room-ui` 可在 Windows 桌面用本机回环测试真实建房、收发与离房。交付时分开记录单机回环、物理跨机、真实麦克风、安装与多显示器的验证范围。
 
 ## 3. 推送标签并发布
 
