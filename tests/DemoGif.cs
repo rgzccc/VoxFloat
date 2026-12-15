@@ -31,6 +31,63 @@ internal static class DemoGif
         surface.Configure(new(), 1);
     }
 
+    public static void ExportSentences(FrameworkElement stage, CaptionSurface surface)
+    {
+        surface.Clear();
+        double now = 0;
+        var speech = new VoxFloat.Audio.SpeechSegmenter(new(), t => surface.Feed(t, now));
+        const string first = "你准备好了吗";
+        speech.Update(first, [], [], false);
+        Encode(stage, "sentences", surface.Frame, frame =>
+        {
+            frame(.8, 28, true);
+            for (int i = 0; i < 53; i++)
+            {
+                now = 1.08 + i * .04;
+                if (i == 0) speech.Update(first + "我们", [], [], false);
+                if (i == 8) speech.Update(first + "我们现在", [], [], false);
+                if (i == 16) speech.Update(first + "我们现在出发", [], [], false);
+                if (i == 26) speech.Finish();
+                frame(now, 4);
+            }
+            frame(3.2, 74);
+            double exit = surface.Scene.Phrases.Single().FallAt;
+            for (int i = 0; i < 38; i++) frame(exit + .04 * i, 4);
+            frame(exit + 1.6, 22);
+        });
+        surface.Clear();
+    }
+
+    public static void ExportRows(FrameworkElement stage, CaptionSurface surface)
+    {
+        const string first = "第一行会独立散落", second = "第二行会向上移动", third = "第三行会继续出现";
+        surface.Clear();
+        surface.Configure(new() { MaxChars = 8 }, 0);
+        surface.Feed(new(first + second, false), 0);
+        Encode(stage, "rows", surface.Frame, frame =>
+        {
+            frame(1, 90, true);
+            VisualChecks.Save(stage, "rows-before");
+            for (int i = 0; i <= 34; i++)
+            {
+                double t = 1.9 + i * .04;
+                if (i % 4 == 0 && i < 32)
+                    surface.Feed(new(first + second + third[..(i / 4 + 1)], false), t);
+                frame(t, 4);
+                if (i is 3 or 7 or 10 or 14) VisualChecks.Save(stage, "rows-" + i);
+            }
+            frame(3.5, 92);
+            VisualChecks.Save(stage, "rows-after");
+            if (surface.Scene.Phrases.Single().Confirmed != null || surface.Scene.ExitingRows.Count > 0)
+                throw new Exception("Scrolling must leave an active, unconfirmed utterance");
+            surface.Feed(new(first + second + third, true), 4.42);
+            for (int i = 0; i < 38; i++) frame(5.82 + .04 * i, 4);
+            frame(7.4, 30);
+        });
+        surface.Clear();
+        surface.Configure(new(), 0);
+    }
+
     public static void ExportRoom(FrameworkElement stage, CaptionBoard board, CaptionSurface local, Action replay)
     {
         var origin = local.Scene.LastUpdate;

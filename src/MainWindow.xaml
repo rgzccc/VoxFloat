@@ -41,6 +41,12 @@
           <Button x:Name="PauseSharing" Visibility="Collapsed" Foreground="#B54156" Margin="6,0,0,0" Background="#FFF0F3" Click="StopSharing" ToolTip="点击停止向房间发送字幕">
             <TextBlock x:Name="SharingLabel" Text="停止共享"/>
           </Button>
+          <Button x:Name="ModelButton" ToolTip="下载或切换离线模型" Click="ManageModels" Padding="10,7" Foreground="{StaticResource Ink}">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource Icon}" Data="M2 7 L12 2 L22 7 L12 12 Z M2 12 L12 17 L22 12 M2 17 L12 22 L22 17" Margin="0,0,7,0"/>
+              <TextBlock Text="模型"/>
+            </StackPanel>
+          </Button>
           <Button x:Name="WordsButton" ToolTip="管理热词和文字效果" Click="ManageWords" Padding="12,7" Foreground="{StaticResource Ink}">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource Icon}" Data="M3 4 Q8 2 12 5 Q16 2 21 4 V20 Q16 18 12 21 Q8 18 3 20 Z M12 5 V21" Margin="0,0,7,0"/>
@@ -172,7 +178,7 @@
           <TextBlock Grid.Row="4" Text="文字大小" Style="{StaticResource Label}"/>
           <Slider Grid.Row="4" Margin="78,0,67,0" x:Name="FontSlider" Minimum="24" Maximum="64" TickFrequency="1" ValueChanged="Tune" AutomationProperties.Name="文字大小"/>
           <TextBlock Grid.Row="4" x:Name="SizeLabel" Style="{StaticResource Value}"/>
-          <TextBlock Grid.Row="6" Text="确认停留" Style="{StaticResource Label}" ToolTip="识别完成且文字落位后，再等待这段时间才退场"/>
+          <TextBlock Grid.Row="6" Text="确认停留" Style="{StaticResource Label}" ToolTip="识别完成且文字落位后开始计时。下一句提前出现时，会缩短前一句的停留。"/>
           <Slider Grid.Row="6" Margin="78,0,67,0" x:Name="HoldSlider" Minimum=".2" Maximum="5" TickFrequency=".1" SmallChange=".1" LargeChange=".5" ValueChanged="Tune" AutomationProperties.Name="确认后停留时长"/>
           <TextBlock Grid.Row="6" x:Name="DelayLabel" Style="{StaticResource Value}"/>
         </Grid>
@@ -229,7 +235,7 @@
                   <TextBlock x:Name="AboutVersion" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
                   <Button Content="更新日志  ↗" Foreground="{StaticResource Accent}" Padding="6,4" HorizontalAlignment="Right" Click="OpenChangelog"/>
                 </Grid>
-                <TextBlock Text="Windows x64   ·   Zipformer 中英双语   ·   CPU&#10;音频仅在本机处理，不保存录音。" Foreground="#586581" FontSize="12" LineHeight="21" Margin="0,4,0,0"/>
+                <TextBlock Text="Windows x64   ·   Zipformer 流式识别   ·   CPU&#10;音频仅在本机处理，不保存录音。" Foreground="#586581" FontSize="12" LineHeight="21" Margin="0,4,0,0"/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -246,6 +252,7 @@
           </StackPanel>
         </StackPanel>
       </Border>
+      <v:ModelPanel x:Name="ModelsPanel" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
       <v:VocabularyPanel x:Name="DictionaryPanel" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
       <v:RoomPanel x:Name="RoomView" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
     </Grid>

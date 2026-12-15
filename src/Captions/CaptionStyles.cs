@@ -75,6 +75,7 @@ internal sealed class FloatingStyle : CaptionStyle
             // Independent lateral launch & gravity clocks. Saturating displacement keeps
             // fast bursts on screen when a slow fall is selected.
             double t = elapsed * Math.Sqrt(motion.Gravity) / (1.02 + c.Depth * .09);
+            if (phrase.IsRowExit) t *= 1.35;
             if (t >= 1) return default;
             double spreadTime = elapsed * motion.BurstSpeed;
             double drift = (1 - Math.Exp(-1.34 * spreadTime)) / .738;
@@ -85,7 +86,8 @@ internal sealed class FloatingStyle : CaptionStyle
             yaw += c.Spin * 1.04 * t;
             roll += (c.Variation * 2.92 - .22) * drift;
             shrink = (1 + .12 * Math.Sin(Math.Min(1, t * 3) * Math.PI)) * (1 - Smooth((t - .52) / .48));
-            alpha *= 1 - Smooth(phrase.Raised ? (t - .19) / .36 : (t - .54) / .45);
+            alpha *= 1 - Smooth(phrase.IsRowExit ? (t - .21) / .37 :
+                phrase.Raised ? (t - .28) / .39 : (t - .54) / .45);
         }
         return new(x, y, alpha, shrink / (1 - z), pitch, yaw, roll);
     }

@@ -26,11 +26,30 @@ internal static class SpeechPunctuation
         @"\b(a|an|the|this|my|your|our|their|to|of|in|on|at|before|after|with|as|for|from|very|little|and|or|but)\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Clause = new(
-        @"^\s*(and|but|so|because|then|if|when|while|although|you|we|they|he|she)\b",
+        @"^\s*(?:(and|but|so|because|then|if|when|while|although|you|we|they|he|she)\b|然后|接下来|但是|不过|所以|刚才|现在|我们|大家)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static bool NeedsNextWord(ReadOnlySpan<char> text) => Incomplete.IsMatch(text);
     public static bool StartsClause(ReadOnlySpan<char> text) => Clause.IsMatch(text);
+
+    private static readonly Regex Completed = new(
+        @"(说完了|讲完了|做完了|结束了|准备好了|明白了|知道了|成功了|可以了|太好了|没问题了)$");
+
+    public static bool EndsSentence(ReadOnlySpan<char> left, ReadOnlySpan<char> right)
+    {
+        left = left.TrimEnd();
+        right = right.TrimStart();
+        if (left.IsEmpty || right.IsEmpty) return false;
+        if ("。！？!?".Contains(left[^1])) return true;
+        if (left[^1] == '.') return !(left.Length > 1 && char.IsDigit(left[^2]) && char.IsDigit(right[0]));
+        if (left.Length < 2 || !Hanzi(left[^1]) || !Hanzi(right[0])) return false;
+        // Don't interpret a repeated particle or a following interjection as a new sentence.
+        if ("吗呢吧啊呀嘛啦哦哎哈".Contains(right[0])) return false;
+        if (left[^1] is '吗' or '呢') return true;
+        if (left[^1] == '了' && Completed.IsMatch(left) && !"的就再才".Contains(right[0])) return true;
+        return left.Length >= 3 && "吧啦呀啊".Contains(left[^1]) &&
+               ("我你他她咱您".Contains(right[0]) || StartsClause(right));
+    }
 
     public static string Complete(string text, Inflection voice, bool enabled)
     {

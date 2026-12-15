@@ -13,6 +13,7 @@ internal static class SceneChecks
 
     internal static void Run()
     {
+        OverflowChecks();
         var p = new Preferences { Hold = 2.2 };
         var scene = new CaptionScene();
         scene.Feed(new("我想去背景玩", false), 0, p);
@@ -61,5 +62,69 @@ internal static class SceneChecks
             Assert(Math.Abs(mono.Max() - .5) < .05, "channel mixing");
         }
         Console.WriteLine("PASS: partial revisions, graphemes, wrapping, confirmation, hold, expiry, 16/44.1/48/96 kHz stereo");
+    }
+
+    private static void OverflowChecks()
+    {
+        const string first = "第一行会独立散落", second = "第二行会向上移动", third = "第三行会继续出现";
+        var scene = new CaptionScene();
+        var p = new Preferences { MaxChars = 8, Hold = 5, Spread = 1.3 };
+        void Show(string text, double at, bool final = false, double width = 800)
+        {
+            scene.Feed(new(text, final), at, p);
+            scene.Layout(width, 30, _ => 10, at, true, p.MaxChars);
+        }
+        static string Visible(Phrase phrase) => string.Concat(phrase.Letters.Where(c => c.Visible).Select(c => c.Text));
+        Show(first + second, 0);
+        var active = scene.Phrases.Single();
+        var expected = active.Letters[0].Position(1);
+        var survivor = active.Letters[8];
+        Assert(Visible(active) == first + second && scene.ExitingRows.Count == 0, "two full rows exited early");
+        Show(first + second + "第", 1);
+        var exit = scene.ExitingRows.Single();
+        Assert(exit.FallAt == 1 && exit.Motion.Spread == 1.3 && exit.Confirmed == null && Visible(exit) == first &&
+            exit.Letters[0].Position(1.25) == expected && !ReferenceEquals(exit.Letters[0], active.Letters[0]),
+            "overflow lost the first row, shared mutable glyphs, or waited for the sentence hold");
+        Assert(active.Confirmed == null && double.IsInfinity(active.FallAt) && Visible(active) == second + "第" &&
+            active.Letters[8] == survivor && survivor.Birth < 1 && active.ScrollOffset(1) == 1,
+            "scroll finalized the live partial or replayed the surviving row");
+        var pose = CaptionStyle.Floating.Pose(exit.Letters[0], exit, expected, 30, 1.22);
+        Assert(pose.Alpha > 0 && pose.Roll != 0 && pose.X != expected.X && active.ScrollOffset(1.22) is > 0 and < 1,
+            "row exit did not animate with live scrolling");
+        Show(first + second + "地三", 1.24);
+        Show(first + second + third, 1.33);
+        Show(first + second + "第三行", 1.38);
+        Assert(scene.ExitingRows.Single() == exit && Visible(active) == second + "第三行", "correction replayed an exit");
+        Show(first + second, 1.45);
+        Assert(Visible(active) == second && scene.ExitingRows.Single() == exit, "retired text returned after rollback");
+        Show(first + second + third, 1.56);
+        Show(first + second + third + "四", 1.6);
+        Assert(scene.ExitingRows.Count == 2 && Visible(scene.ExitingRows[1]) == second &&
+            Visible(active) == third + "四", "fourth line did not retire the second independently");
+        scene.Prune(3, true);
+        Assert(scene.ExitingRows.Count == 0 && double.IsInfinity(scene.NextFrameAt(3, CaptionStyle.Floating)),
+            "row animation leaked or idle renderer did not sleep");
+        Show(first + second + third + "四。", 3.1, true);
+        Assert(active.Text == first + second + third + "四。" && Visible(active) == third + "四。" &&
+            scene.ExitingRows.Count == 0 && active.FallAt > 8, "final duplicated an overflow or lost the transcript");
+
+        foreach (var style in new[] { "floating", "classic", "pulse", "bubble", "comic" })
+        {
+            scene.Clear();
+            p.SelectStyle(style);
+            p.MaxChars = 42;
+            Show(first + second, 0, width: 80);
+            Show(first + second + "三", 1, true, 80);
+            Assert(Visible(scene.ExitingRows.Single()) == first && Visible(scene.Phrases.Single()) == second + "三",
+                "physical width overflow failed on " + style);
+            scene.Clear();
+            Assert(scene.ExitingRows.Count == 0, "clear left frozen glyphs");
+        }
+        Show(first + second + third, 0);
+        scene.Layout(80, 30, _ => 10, 1, false, 42);
+        Assert(scene.ExitingRows.Count == 0, "resize should not fake a speech update");
+        scene.Layout(800, 30, _ => 10, 1.1, false, 42);
+        Assert(Visible(scene.Phrases.Single()) == first + second + third, "resize discarded text");
+        Console.WriteLine("PASS: rolling rows, independent flight, fourth row, revision, final, resize and five styles");
     }
 }

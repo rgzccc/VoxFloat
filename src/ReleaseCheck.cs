@@ -33,12 +33,15 @@ internal static class ReleaseCheck
             var example = PackFile.Read(Path.Combine(AppContext.BaseDirectory, "词库示例.csv"));
             var lexicon = new Lexicon([..WordPack.Defaults(), example]);
             if (lexicon.Apply(new("git hub actions", true)).Text != "GitHub Actions") return stage;
+            var greeting = new Lexicon([new("demo", true, [WordPack.Greeting])], false);
+            if (greeting.Apply(new("恰洛。", true)).Text != "Ciallo～" ||
+                greeting.Apply(new("我选伽罗。", true)).Text != "我选伽罗。") return stage;
             using var decoder = new SpeechDecoder(2, update =>
             {
                 if (string.IsNullOrWhiteSpace(update.Text)) return;
                 if (update.Final) { final = true; last = update.Text; }
                 else partial = true;
-            }, new SpeechOptions(Hotwords: lexicon.Hotwords));
+            }, new SpeechOptions(Hotwords: lexicon.Hotwords, Vocabulary: lexicon));
             stage = 13;
             var block = new byte[wav.WaveFormat.AverageBytesPerSecond / 20];
             int count;

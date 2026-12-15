@@ -39,12 +39,21 @@ internal sealed class Preferences
 
     public int MaxChars { get; set; } = 18;
     public double PauseSeconds { get; set; } = .65;
-    public double MaxSeconds { get; set; } = 6;
+    public double MaxSeconds { get; set; } = Audio.SpeechOptions.DefaultSeconds;
     public bool Intonation { get; set; } = true;
     public bool Accurate { get; set; } = true;
 
     public string Corrections { get; set; } = "";
     public List<WordPack> Packs { get; set; } = WordPack.Defaults();
+    public string ModelId { get; set; } = Audio.ModelCatalog.DefaultId;
+    public bool KeywordDetection { get; set; }
+    [JsonIgnore] public Dictionary<string, string[]> Voices { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VoiceData
+    {
+        get => LocalVoices.Protect(Voices);
+        set => Voices = LocalVoices.Unprotect(value);
+    }
     public bool WordEffects { get; set; } = true;
     public bool GameMode { get; set; }
     public bool DisableKeys { get; set; }
@@ -125,7 +134,7 @@ internal sealed class Preferences
             p.Hold = Math.Clamp(p.Hold, .2, 5);
             p.MaxChars = Math.Clamp(p.MaxChars, 8, 42);
             p.PauseSeconds = Math.Clamp(p.PauseSeconds, .35, 1.5);
-            p.MaxSeconds = Math.Clamp(p.MaxSeconds, 3, 15);
+            p.MaxSeconds = Audio.SpeechOptions.ClampSeconds(p.MaxSeconds);
             p.Blend = Math.Clamp(p.Blend, 0, 1);
             p.OutlineWidth = Math.Clamp(p.OutlineWidth, 0, 5);
             p.Spread = Math.Clamp(p.Spread, .3, 2);
@@ -143,6 +152,20 @@ internal sealed class Preferences
                 p.Packs = WordPack.Defaults(p.Corrections);
             try { WordPack.ValidateLibrary(p.Packs); }
             catch (InvalidDataException) { p.Packs = WordPack.Defaults(); }
+            // Upgrade the shipped greeting only once, leaving custom pronunciations and opt-in state intact.
+            if (!doc.RootElement.TryGetProperty(nameof(ModelId), out _) &&
+                p.Packs.FirstOrDefault(x => x.Name == "网络用语") is { } net)
+            {
+                int i = net.Entries.FindIndex(t => t is { Text: "Ciallo～", Spoken: "Ciallo", Pinyin: "", Standalone: "", Aliases: ["shailow"] });
+                if (i >= 0)
+                {
+                    var before = net.Entries[i];
+                    net.Entries[i] = WordPack.Greeting with { Effect = before.Effect, Boost = before.Boost };
+                    try { net.Validate(); } catch (InvalidDataException) { net.Entries[i] = before; }
+                }
+            }
+            p.ModelId = Audio.ModelCatalog.Resolve(p.ModelId).Id;
+            p.Voices = LocalVoices.Clean(p.Packs, p.Voices);
             return p;
         }
         catch (JsonException) { return new(); }
@@ -157,6 +180,6 @@ internal sealed class Preferences
             File.Move(FileName + ".tmp", FileName, true);
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { return false; }
     }
 }

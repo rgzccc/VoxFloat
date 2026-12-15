@@ -20,11 +20,15 @@ internal static class PreferenceChecks
              "FollowMouse":true,"MaxChars":56,"Hold":0,"PauseSeconds":1.8,"MaxSeconds":2,"Corrections":"invalid"}
             """);
         Check(p.Animated && p.FillMode == "vertical" && p.OutlineColor == "#FFFFFF" && p.PrimaryColor == new Preferences().PrimaryColor
-            && p.Gravity == .3 && p.MaxChars == 42 && p.Hold == .2 && p.PauseSeconds == 1.5 && p.MaxSeconds == 3
+            && p.Gravity == .3 && p.MaxChars == 42 && p.Hold == .2 && p.PauseSeconds == 1.5 && p.MaxSeconds == 2
             && p.Corrections == "", "sanitize");
+        Check(legacy.MaxSeconds == 3 && Preferences.Parse("""{"MaxSeconds":0.4}""").MaxSeconds == 1
+            && Preferences.Parse("""{"MaxSeconds":6}""").MaxSeconds == 6
+            && Preferences.Parse("""{"MaxSeconds":20}""").MaxSeconds == 15, "continuous speech range");
+        p.MaxSeconds = 1.5;
         p.Corrections = "浮岩=浮言\ncat=猫";
         var copy = Preferences.Parse(JsonSerializer.Serialize(p));
-        Check(copy.FollowMouse && copy.Corrections == p.Corrections, "settings round trip");
+        Check(copy.FollowMouse && copy.Corrections == p.Corrections && copy.MaxSeconds == 1.5, "settings round trip");
         Check(Preferences.Parse("{").MaxChars == new Preferences().MaxChars, "broken config");
         Check(Preferences.Parse("null").Packs.Count == 3, "null config");
         Check(ColorField.FromHsv(.5, 1, 1) == Colors.Cyan && ColorField.FromHsv(1, 1, 1) == Colors.Red

@@ -39,6 +39,7 @@
     <Grid.RowDefinitions><RowDefinition Height="39"/><RowDefinition Height="51"/><RowDefinition/><RowDefinition Height="57"/></Grid.RowDefinitions>
     <Grid>
       <TextBlock x:Name="Title" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,210,0"/>
+      <Button x:Name="Pronounce" Content="发音与试读  ›" HorizontalAlignment="Right" Style="{StaticResource SoftButton}" Click="SwitchMode" Visibility="Collapsed"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" x:Name="PackActions">
         <CheckBox Content="启用" Width="79" x:Name="EnabledBox" Click="TogglePack" Margin="0,0,10,0"/>
         <Button Content="导出" Click="ExportPack" x:Name="ExportButton" ToolTip="导出为可分享的 JSON 词库"/>
@@ -96,7 +97,7 @@
      </StackPanel>
     </Grid>
     <Grid Grid.Row="1" Grid.RowSpan="2" x:Name="Editor" Visibility="Collapsed" Margin="0,9,0,0">
-     <StackPanel>
+     <StackPanel x:Name="Basic">
        <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
          <StackPanel>
@@ -105,12 +106,12 @@
          </StackPanel>
          <StackPanel Grid.Column="1" x:Name="Reading" Width="240" Margin="16,0,0,0">
            <TextBlock Text="读法" Style="{StaticResource Label}" Margin="0,0,0,6"/>
-           <TextBox Style="{StaticResource Field}" x:Name="Spoken" MaxLength="48" Tag="留空用显示词，拼读可填 W T H" AutomationProperties.Name="读法"/>
+           <TextBox Style="{StaticResource Field}" x:Name="Spoken" TextChanged="ClearIssue" MaxLength="304" Tag="例如 Ciallo | 恰咯 | 恰罗" AutomationProperties.Name="读法"/>
          </StackPanel>
        </Grid>
        <StackPanel x:Name="Details">
          <TextBlock Text="误听别名" Style="{StaticResource Label}" Margin="0,15,0,6"/>
-         <TextBox Style="{StaticResource Field}" x:Name="Aliases" MaxLength="5100" Tag="用 | 隔开多种写法，例如 git hub | git hab" AutomationProperties.Name="别名"/>
+         <TextBox Style="{StaticResource Field}" x:Name="Aliases" TextChanged="ClearIssue" MaxLength="5100" Tag="用 | 隔开多种写法，例如 git hub | git hab" AutomationProperties.Name="别名"/>
          <Grid Margin="0,15,0,0">
            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
            <StackPanel>
@@ -137,6 +138,51 @@
            </Grid>
          </Border>
        </StackPanel>
+     </StackPanel>
+     <StackPanel x:Name="Practice" Visibility="Collapsed">
+      <Grid x:Name="Rules">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <StackPanel>
+        <TextBlock Style="{StaticResource Label}" Text="拼音" Margin="0,0,0,6"/>
+        <TextBox x:Name="Pinyin" TextChanged="ClearIssue" MaxLength="304" Style="{StaticResource Field}" Tag="qia lo | qia luo" AutomationProperties.Name="拼音"/>
+        <TextBlock Style="{StaticResource Small}" Text="音节用空格分开，可标声调或数字。" Margin="0,6,0,0"/>
+       </StackPanel>
+       <StackPanel Grid.Column="2">
+        <TextBlock Style="{StaticResource Label}" Text="仅独立说出时替换" Margin="0,0,0,6"/>
+        <TextBox x:Name="Standalone" TextChanged="ClearIssue" MaxLength="304" Style="{StaticResource Field}" Tag="伽罗 | 珈罗" AutomationProperties.Name="独立误听词"/>
+        <TextBlock Style="{StaticResource Small}" Text="保留「我选伽罗」等句子里的原词。" Margin="0,6,0,0"/>
+       </StackPanel>
+      </Grid>
+      <CheckBox x:Name="Fuzzy" Content="允许一处近音   ·   仅限三个音节及以上" Height="38" Margin="0,4,0,0" ToolTip="允许平翘舌、前后鼻音或 n / l 的一处差异"/>
+      <Border CornerRadius="12" Background="#F4F6FE" Padding="14,10,14,11">
+       <StackPanel>
+        <Grid Height="37">
+         <TextBlock x:Name="ProfileCount" Style="{StaticResource Label}"/>
+         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+          <Button x:Name="UndoSample" Click="Undo" Content="撤销一次"/>
+          <Button x:Name="EnrollButton" Click="Enroll" Content="录制一次" Height="33" Background="White" Foreground="{StaticResource Accent}"/>
+         </StackPanel>
+        </Grid>
+        <TextBlock Style="{StaticResource Small}" Text="建议用自然语速录 2–3 次。发音特征在本机加密，不保存原始录音。" Margin="0,6,0,0"/>
+       </StackPanel>
+      </Border>
+      <Grid Margin="0,11,0,9" Height="38">
+       <StackPanel VerticalAlignment="Center" Margin="0,0,212,0">
+        <TextBlock x:Name="ProbeTitle" Text="单词试读" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="ModelHint" Style="{StaticResource Small}" Margin="0,2,0,0"/>
+       </StackPanel>
+       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="ImportWave" Click="Wave" Content="测试 WAV" ToolTip="用不超过 6 秒的本地 WAV 测试当前词条" Margin="0,0,6,0"/>
+        <Button x:Name="ReadButton" Click="ReadAloud" Content="开始试读" Style="{StaticResource PrimaryButton}"/>
+       </StackPanel>
+      </Grid>
+      <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="11" Padding="13,8" Height="73">
+       <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="Heard" Style="{StaticResource Small}"/>
+        <TextBlock x:Name="Outcome" Margin="0,5,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Accent}" TextTrimming="CharacterEllipsis"/>
+        <ProgressBar x:Name="SoundLevel" Visibility="Collapsed" Height="4" Margin="0,7,0,0" Foreground="{StaticResource Accent}" Maximum="1"/>
+       </StackPanel>
+      </Border>
      </StackPanel>
     </Grid>
     <Border Grid.Row="3" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">

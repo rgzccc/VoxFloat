@@ -1,6 +1,6 @@
 # Windows Beta 发布流程
 
-版本号以 [VoxFloat.csproj](../src/VoxFloat.csproj) 的 `Version` 为准，格式为 `X.Y.Z-beta.N`。安装版和便携版都采用 win-x64 自包含发布，保留完整 WPF 运行时和本地模型。当前仅配置了私有仓库 rgzccc/VoxFloat 的预发布。
+版本号以 [VoxFloat.csproj](../src/VoxFloat.csproj) 的 `Version` 为准，格式为 `X.Y.Z-beta.N`。安装版和便携版都采用 win-x64 自包含发布，保留完整 WPF 运行时和本地模型。预发布仓库为 rgzccc/VoxFloat。
 
 ## 1. 准备候选版本
 

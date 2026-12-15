@@ -2,6 +2,7 @@ using Microsoft.Win32;
 using System.Globalization;
 using System.Text;
 using VoxFloat.Captions;
+using VoxFloat.Audio;
 using VoxFloat.Vocabulary;
 
 namespace VoxFloat.Views;
@@ -52,6 +53,8 @@ public partial class VocabularyPanel : UserControl
     internal bool GoBack()
     {
         if (Editor.Visibility != Visibility.Visible) return false;
+        if (Probing) { CancelProbe(); return true; }
+        if (Practice.Visibility == Visibility.Visible) { Mode(false); return true; }
         Browse(_index);
         return true;
     }
@@ -60,6 +63,10 @@ public partial class VocabularyPanel : UserControl
     {
         _animation.Stop();
         TermPreview.Clear();
+        _samples.Clear();
+        Heard.Text = Outcome.Text = "";
+        Heard.ToolTip = Outcome.ToolTip = null;
+        Pronounce.Visibility = Visibility.Collapsed;
         _index = index;
         Title.Text = Pack.Name;
         PackActions.Visibility = SearchBar.Visibility = Table.Visibility = FinishButton.Visibility = Visibility.Visible;
@@ -98,14 +105,15 @@ public partial class VocabularyPanel : UserControl
         Query.Clear();
         RefreshTable();
         var count = _prefs.Packs.Where(p => p.Enabled).Sum(p => p.Entries.Count);
-        string hint = _prefs.Accurate ? "下次开始识别时生效" : "快速模式仅做显示纠正";
+        bool bias = _prefs.Accurate && ModelCatalog.Resolve(_prefs.ModelId).BuiltIn;
+        string hint = bias ? "下次开始识别时生效" : "可用拼音和录音，解码加权需内置模型与多候选";
         try
         {
-            if (_prefs.Accurate && Audio.SpeechDecoder.Installed && new Lexicon(_prefs.Packs).Skipped is > 0 and var skipped)
+            if (bias && Audio.SpeechDecoder.Installed && new Lexicon(_prefs.Packs).Skipped is > 0 and var skipped)
                 hint = $"{skipped} 条读法不支持或超过增强上限，已保留文本纠正";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { hint = "请检查识别模型文件"; }
-        Note($"共启用 {count} 词  ·  {hint}");
+        Note(Pack.Enabled ? $"共启用 {count} 词  ·  {hint}" : "当前词库已停用。勾选右上角「启用」后，下次识别时生效。");
     }
 
     private void Note(string text, bool error = false)
@@ -141,6 +149,7 @@ public partial class VocabularyPanel : UserControl
     private void Commit(List<WordPack> copy, int index)
     {
         WordPack.ValidateLibrary(copy);
+        if (_prefs.Voices.Count > 0) _prefs.Voices = LocalVoices.Clean(copy, _prefs.Voices);
         _prefs.Packs = copy;
         _prefs.Corrections = "";
         Edited?.Invoke();
@@ -169,9 +178,15 @@ public partial class VocabularyPanel : UserControl
         Display.Text = term?.Text ?? "";
         Aliases.Text = term == null ? "" : string.Join(" | ", term.Aliases);
         Spoken.Text = term?.Spoken ?? "";
+        Pinyin.Text = term?.Pinyin ?? "";
+        Standalone.Text = term?.Standalone ?? "";
+        Fuzzy.IsChecked = term?.Fuzzy == true;
+        _samples = term == null ? [] : [.._prefs.Voices.GetValueOrDefault(LocalVoices.Key(Pack.Name, term.Text)) ?? []];
+        Pronounce.Visibility = pack ? Visibility.Collapsed : Visibility.Visible;
+        Mode(false);
         Strength.SelectedIndex = term?.Boost ?? 1;
         TermEffect.SelectedIndex = (int)(term?.Effect ?? WordEffect.None);
-        EffectTip.Text = _prefs.WordEffects ? "热词支持中英文。数字或符号请填写对应读法，权重过强可能造成误认。" :
+        EffectTip.Text = _prefs.WordEffects ? "多种读法用 | 分隔。拼音、录音和仅限独立短句的纠正在「发音与试读」。" :
             "当前仅预览效果。可在「外观与动效」中开启词条与重音效果。";
         PreviewEntry(false);
         Message.Margin = new Thickness(0, 0, 222, 0);
@@ -209,8 +224,8 @@ public partial class VocabularyPanel : UserControl
                 Commit([.._prefs.Packs, new WordPack(Display.Text.Trim(), true, [])], _prefs.Packs.Count);
                 return;
             }
-            var entry = new Term(Display.Text.Trim(), PackFile.SplitAliases(Aliases.Text), Spoken.Text.Trim(),
-                Strength.SelectedIndex, (WordEffect)TermEffect.SelectedIndex);
+            if (Probing) return;
+            var entry = Draft();
             var entries = Pack.Entries.ToList();
             if (_fromHistory && _original == null && entries.FindIndex(t =>
                 t.Text.Equals(entry.Text, StringComparison.OrdinalIgnoreCase)) is >= 0 and var existing)
@@ -218,13 +233,13 @@ public partial class VocabularyPanel : UserControl
                 // An additional correction must not reset a customized term's effect or weight.
                 var term = entries[existing];
                 entries[existing] = term.WithAliasesFrom(entry);
-                ChangePack(Pack with { Entries = entries });
+                SaveDraft(entries, term.Text, true);
                 Note($"已补充「{term.Text}」的别名，保留原有读法和效果。");
                 return;
             }
             if (_original == null) entries.Insert(0, entry);
             else entries[entries.IndexOf(_original)] = entry;
-            ChangePack(Pack with { Entries = entries });
+            SaveDraft(entries, entry.Text, false);
         }
         catch (InvalidDataException ex) { Note(ex.Message, true); }
     }
@@ -253,7 +268,7 @@ public partial class VocabularyPanel : UserControl
             var incoming = PackFile.Read(select.FileName);
             var (copy, index) = PackFile.Merge(_prefs.Packs, incoming);
             int added = copy[index].Entries.Count - (index < _prefs.Packs.Count ? _prefs.Packs[index].Entries.Count : 0);
-            if (index < _prefs.Packs.Count && !Confirm($"将「{incoming.Name}」合并至同名词库？\n新增 {added} 个词条，已有词条只补充别名。")) return;
+            if (index < _prefs.Packs.Count && !Confirm($"将「{incoming.Name}」合并至同名词库？\n新增 {added} 个词条，已有词条补充别名、拼音和独立短句。")) return;
             Commit(copy, index);
             Note($"已导入「{incoming.Name}」 · 新增 {added} 个词条");
         }
@@ -271,6 +286,10 @@ public partial class VocabularyPanel : UserControl
         { Note("无法导出词库，请选择可写的目录。", true); }
     }
 
-    private void Cancel(object sender, RoutedEventArgs e) => GoBack();
+    private void Cancel(object sender, RoutedEventArgs e)
+    {
+        if (Probing) { CancelProbe(); return; }
+        Browse(_index);
+    }
     private void Finish(object sender, RoutedEventArgs e) => Done?.Invoke();
 }

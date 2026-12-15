@@ -29,8 +29,13 @@ internal record DeviceEntry(string Id, string Name)
 
 internal sealed class LiveSession(Source source, int threads, Action<Transcript> publish, Action<string> started, SpeechOptions? options = null)
 {
+    internal string? Warning { get; private set; }
     private float _peak;
     private int _requestedEpoch;
+    private double _nextMaxSeconds;
+    // Apply the latest slider value on the decoder thread without resetting the stream.
+    internal void SetMaxSeconds(double seconds) => Interlocked.Exchange(ref _nextMaxSeconds, seconds);
+
     internal int BeginSharedSegment() => Interlocked.Increment(ref _requestedEpoch);
     public float Level => Interlocked.Exchange(ref _peak, 0);
     public Task RunAsync(CancellationToken stop) =>
@@ -114,8 +119,9 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
         using var registration = stop.Register(capture.StopRecording);
         try
         {
-            started(label);
             decoder = pending.Value;
+            Warning = decoder.Warning;
+            started(label);
             var check = Stopwatch.StartNew();
             float[] silence = new float[1600];
             var waiting = false;
@@ -124,6 +130,8 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
                 if (blocks.TryTake(out var block, waiting ? 100 : 180))
                 {
                     Interlocked.Add(ref bufferedSamples, -block.Samples.Length);
+                    double limit = Interlocked.Exchange(ref _nextMaxSeconds, 0);
+                    if (limit > 0) decoder.SetMaxSeconds(limit);
                     decoder.FeedCaptured(block.Samples, block.Epoch);
                     waiting = false;
                 }

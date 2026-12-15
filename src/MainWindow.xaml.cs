@@ -21,7 +21,8 @@ public partial class MainWindow : Window
             _ => new("听，星星在说话。", final)
         };
     }
-    private const string ReadyText = "中文 / English   ·   本地离线识别";
+    private ModelPack SelectedModel => ModelCatalog.Resolve(_prefs.ModelId);
+    private string ReadyText => SelectedModel.Name + "   ·   本地离线识别";
     private readonly Preferences _prefs;
     private readonly OverlayWindow? _overlay;
     private ShellControls? _shell;
@@ -33,7 +34,6 @@ public partial class MainWindow : Window
     private readonly bool _snapshot;
     private bool _ready, _syncDevice, _quitting, _allowClose, _trayHinted, _playing;
     private readonly DispatcherTimer _pointer = new() { Interval = TimeSpan.FromMilliseconds(33) };
-    private Lexicon _words = new([]);
     private int _overlaySize;
     private readonly List<Func<bool>> _pendingKeys = [];
     private double _level = -75;
@@ -83,10 +83,24 @@ public partial class MainWindow : Window
         KeysEnabled.IsChecked = !_prefs.DisableKeys;
         _pointer.Tick += TrackDesktopPointer;
         Studio.Done += CloseStudio;
-        Studio.Edited += () => { ApplyStyle(); ScheduleSave(); };
+        Studio.Edited += () =>
+        {
+            _session?.SetMaxSeconds(_prefs.MaxSeconds);
+            ApplyStyle();
+            ScheduleSave();
+        };
         Studio.PageChanged += RefreshSample;
         Studio.PreviewExit += TryExit;
         Studio.OpenWords += OpenWords;
+        ModelsPanel.Done += HidePanel;
+        ModelsPanel.Listening = () => Busy;
+        ModelsPanel.Edited += () =>
+        {
+            ScheduleSave();
+            Studio.SetBusy(Busy);
+            if (!Busy) IdleStatus();
+        };
+        DictionaryPanel.Listening = () => Busy;
         DictionaryPanel.Done += HidePanel;
         DictionaryPanel.Edited += ScheduleSave;
         IdleStatus();
@@ -308,17 +322,51 @@ public partial class MainWindow : Window
         if (_trial) { PlayTrial(desktop); return; }
         ClearLocal();
         _playing = true;
-        double now = Now;
-        Preview.Feed(Sample(true), now);
         if (desktop)
         {
             if (_overlay!.Positioning) _overlay.TogglePlacement();
             _overlay.SetVisibility(true);
-            _overlay.Live.Feed(Sample(true), now);
-            _overlay.UpdateVisibility();
             SyncButtons();
         }
-        Wake();
+
+        void ShowSample(Transcript text)
+        {
+            double at = Now;
+            Preview.Feed(text, at);
+            if (desktop)
+            {
+                _overlay!.Live.Feed(text, at);
+                _overlay.UpdateVisibility();
+            }
+            Wake();
+        }
+
+        if (Studio.Visibility != Visibility.Visible || !Studio.SpeechSelected)
+        {
+            ShowSample(Sample(true));
+            return;
+        }
+        // Exercise the same handoff as live recognition without sending these
+        // samples to history or to a room. A replay or new session supersedes us.
+        var demo = new SpeechSegmenter(new(Intonation: _prefs.Intonation), ShowSample);
+        const string first = "你准备好了吗";
+        demo.Update(first, [], [], false);
+        void After(int delay, Action play)
+        {
+            var phrase = Preview.Scene.Phrases[^1];
+            var timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromMilliseconds(delay) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (!_quitting && !Busy && _playing && Preview.Scene.Phrases.LastOrDefault() == phrase) play();
+            };
+            timer.Start();
+        }
+        After(1050, () =>
+        {
+            demo.Update(first + "我们现在", [], [], false);
+            After(540, () => demo.Update(first + "我们现在出发", [], [], true));
+        });
     }
 
     private void Replay(object sender, RoutedEventArgs e) => Demo(false);
@@ -417,14 +465,14 @@ public partial class MainWindow : Window
     private void StartStop(object sender, RoutedEventArgs e) => Toggle();
     private void Toggle()
     {
-        if (_quitting) return;
+        if (_quitting || DictionaryPanel.Probing || (!Busy && (ModelsPanel.Switching || ModelsPanel.IsVisible))) return;
         if (Busy)
         {
             _stop!.Cancel();
             StudioStop.IsEnabled = Launch.IsEnabled = false;
             Status("正在收尾", "处理最后一句字幕…");
         }
-        else if (!SpeechDecoder.Installed)
+        else if (!SpeechDecoder.Installed && !SelectedModel.Installed)
         {
             Status("缺少识别模型", "请将完整的 models 文件夹放到 VoxFloat.exe 旁。", true);
         }
@@ -437,11 +485,11 @@ public partial class MainWindow : Window
         if (_overlay!.Positioning) _overlay.TogglePlacement();
         _stop = new CancellationTokenSource();
         SyncButtons();
-        Status("正在连接音频设备", "中英双语   ·   本地处理，请稍候");
+        Status("正在连接音频设备", SelectedModel.Name + "   ·   本地处理，请稍候");
         string? error = null;
         try
         {
-            _words = new Lexicon(_prefs.Packs, _prefs.Accurate);
+            var words = new Lexicon(_prefs.Packs, _prefs.Accurate && SelectedModel.BuiltIn);
             bool microphone = !_prefs.SystemAudio;
             _session = new LiveSession(new(!microphone, _prefs.ActiveDevice), _prefs.Saver ? 1 : 2,
                 t => Dispatcher.InvokeAsync(() => Receive(t, microphone)),
@@ -452,7 +500,9 @@ public partial class MainWindow : Window
                     _levels.Start();
                     LiveStatus();
                     _shell?.Hint("识别已开始 · " + name);
-                }), new SpeechOptions(_prefs.PauseSeconds, _prefs.MaxSeconds, _prefs.Intonation, _prefs.Accurate, _words.Hotwords));
+                }), new SpeechOptions(_prefs.PauseSeconds, _prefs.MaxSeconds, _prefs.Intonation, _prefs.Accurate,
+                    words.Hotwords, _prefs.ModelId, _prefs.KeywordDetection, words,
+                    microphone ? LocalVoices.Active(_prefs.Packs, _prefs.Voices).ToArray() : null));
             await _session.RunAsync(_stop.Token);
         }
         catch (Exception ex) { error = ex.Message; }
@@ -470,6 +520,7 @@ public partial class MainWindow : Window
             Meter.Set(_level);
             Decibels.Text = "−∞ dB";
             SyncButtons();
+            if (ModelsPanel.IsVisible) ModelsPanel.Open(_prefs);
             if (error != null)
             {
                 ClearLocal();
@@ -486,7 +537,6 @@ public partial class MainWindow : Window
     {
         if (_quitting) return;
         var t = Now;
-        result = _words.Apply(result);
         _publisher.Offer(result, _prefs, microphone, t);
         _sendTimer.IsEnabled = _publisher.Pending;
         Preview.Feed(result, t);
@@ -510,11 +560,12 @@ public partial class MainWindow : Window
 
     private void IdleStatus()
     {
-        if (!SpeechDecoder.Installed) Status("缺少识别模型", "请检查应用旁的 models 文件夹。", true);
+        if (!SelectedModel.Installed && !SpeechDecoder.Installed) Status("缺少识别模型", "请检查应用旁的 models 文件夹。", true);
+        else if (!SelectedModel.Installed) Status("所选模型缺失", "将使用内置模型，请前往「模型」重新下载。", true);
         else Status(_overlay?.Enabled == false ? "准备就绪 · 桌面字幕已隐藏" : "准备就绪", ReadyText);
     }
     private void LiveStatus() => Status(_overlay!.Enabled ? "正在识别" : "正在识别 · 桌面字幕已隐藏",
-        (_prefs.SystemAudio ? "系统声音" : "麦克风") + "   ·   " + _deviceName);
+        _session?.Warning ?? (SelectedModel.Name + "   ·   " + _deviceName));
     private void Status(string title, string detail, bool error = false)
     {
         StateLabel.Text = title;
@@ -582,7 +633,7 @@ public partial class MainWindow : Window
     private void OpenSettings(object sender, RoutedEventArgs e) => ShowPanel(true);
     private void ShowPanel(bool settings)
     {
-        RoomView.Visibility = Visibility.Collapsed;
+        RoomView.Visibility = ModelsPanel.Visibility = Visibility.Collapsed;
         DictionaryPanel.Visibility = Visibility.Collapsed;
         InfoCard.Visibility = Visibility.Visible;
         PanelTitle.Text = settings ? "偏好设置" : "本次记录";
@@ -591,6 +642,14 @@ public partial class MainWindow : Window
         Workspace.IsEnabled = false;
         Curtain.Visibility = Visibility.Visible;
     }
+    private void ManageModels(object sender, RoutedEventArgs e)
+    {
+        ShowPanel(true);
+        InfoCard.Visibility = Visibility.Collapsed;
+        ModelsPanel.Visibility = Visibility.Visible;
+        ModelsPanel.Open(_prefs);
+    }
+
     private void ManageWords(object sender, RoutedEventArgs e) => OpenWords();
     private void OpenWords() => OpenDictionary(null);
     private void HistorySelection(object sender, RoutedEventArgs e) =>
@@ -610,7 +669,7 @@ public partial class MainWindow : Window
     private void HidePanel()
     {
         if (DictionaryPanel.Visibility == Visibility.Visible && DictionaryPanel.GoBack()) return;
-        RoomView.Visibility = DictionaryPanel.Visibility = Visibility.Collapsed;
+        RoomView.Visibility = ModelsPanel.Visibility = DictionaryPanel.Visibility = Visibility.Collapsed;
         Curtain.Visibility = Visibility.Collapsed;
         Workspace.IsEnabled = true;
     }
@@ -651,6 +710,7 @@ public partial class MainWindow : Window
     {
         if (_allowClose) return;
         e.Cancel = true;
+        DictionaryPanel.CancelProbe();
         if (_prefs.TrayOnClose)
         {
             Hide();
@@ -664,7 +724,9 @@ public partial class MainWindow : Window
     {
         if (_quitting) return;
         _quitting = true;
+        DictionaryPanel.CancelProbe();
         _stop?.Cancel();
+        await ModelsPanel.Shutdown();
         await LeaveRoom();
         if (_running != null) await _running;
         _frames.Stop();

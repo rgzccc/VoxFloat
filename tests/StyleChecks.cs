@@ -79,8 +79,7 @@ internal static class StyleChecks
         Assert(phrase.Letters[5].Position(2).Y < 0 && phrase.Letters[11].Position(2).Y == 0, "split word");
         Assert(double.IsPositiveInfinity(scene.NextFrameAt(8, CaptionStyle.Floating)), "idle text did not sleep");
 
-        // A full older sentence is permanently displaced when a newer one
-        // needs both rows, even after a partial revision shortens the latter.
+        // The outgoing sentence survives live reflow all the way through launch.
         scene.Clear();
         scene.Feed(new("一二三四五六七八九十一二三四五六七八九十", true), 0, p);
         void Wrap(double at) => scene.Layout(800, 30, _ => 10, at, true, p.MaxChars);
@@ -89,13 +88,35 @@ internal static class StyleChecks
         Assert(old.Letters.Count(c => c.Visible) == 12, "old rows leaked into view");
         scene.Feed(new("接下来", false), 1, p);
         Wrap(1);
-        Assert(old.Letters.Count(c => c.Visible) == 4 &&
-               old.Letters.Where(c => c.Visible).All(c => c.Position(1.25).Y < 0), "old row covered live text");
+        Assert(old.Letters.Count(c => c.Visible) == 12 && old.Raised && old.FallAt is >= 1 and <= 1.2,
+            "handoff skipped the launch or waited for the entire hold");
+        double launch = old.FallAt;
+        scene.Restyle(p, 1.02);
         scene.Feed(new("接下来看看新句子的效果", false), 1.3, p);
         Wrap(1.3);
+        var flying = old.Letters.First(c => c.Visible);
+        var pose = floating.Pose(flying, old, flying.Position(1.3), 30, 1.3);
+        Assert(old.FallAt == launch && scene.Phrases.Contains(old) && old.Letters.Count(c => c.Visible) == 12
+            && pose.Alpha > 0 && pose.Roll != 0 && double.IsInfinity(scene.Phrases[^1].FallAt),
+            "live second row interrupted or restarted the previous flight");
         scene.Feed(new("接着说", false), 1.5, p);
         Wrap(1.5);
-        Assert(scene.Phrases.Count == 1 && !scene.Phrases.Contains(old), "old text reappeared after correction");
+        Assert(old.FallAt == launch && scene.NextFrameAt(1.5, floating) == 1.5, "flight clock lost on correction");
+        scene.Prune(3, floating);
+        Wrap(3);
+        Assert(scene.Phrases.Single().Text == "接着说" && double.IsInfinity(scene.NextFrameAt(3, floating)),
+            "old text reappeared or kept repainting after exit");
+
+        scene.Clear();
+        scene.Feed(new("第一句", false), 0, p);
+        Wrap(.5);
+        scene.Feed(new("第一句。", true), 1, p);
+        old = scene.Phrases.Single();
+        scene.Feed(new("第二句", false), 1, p);
+        Wrap(1.4);
+        Assert(old.FallAt >= old.LastBirth + floating.Entrance && old.FallAt < 1.6
+            && old.Letters.All(c => c.Visible && c.Position(1.4).Y < 0) && scene.Phrases[^1].Letters[0].Position(1.4).Y == 0,
+            "same-frame handoff did not wait for punctuation or make room for live text");
 
         scene.Clear();
         scene.Feed(new("已经起飞", true), 0, p);
@@ -104,8 +125,8 @@ internal static class StyleChecks
         double arrival = old.FallAt + .06;
         scene.Feed(new("后一句", false), arrival, p);
         Wrap(arrival);
-        Assert(old.Visibility(arrival + .06) is > .4 and < .6, "old text overlapped a new sentence in flight");
-        scene.Prune(arrival + .13, true);
+        Assert(old.Visibility(arrival + .12) is > .4 and < .6, "old text overlapped a new sentence in flight");
+        scene.Prune(arrival + .25, true);
         Assert(scene.Phrases.Count == 1, "covered flight not retired");
 
         var soft = (LinearGradientBrush)GlyphCache.CreateFill("vertical", "#AA3322", "#1155FF", 1);

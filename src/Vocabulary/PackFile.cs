@@ -93,12 +93,16 @@ internal static class PackFile
                 continue;
             }
             first = false;
-            if (parts.Length is < 1 or > 5) throw new InvalidDataException($"第 {line} 行的 CSV 列数错误。");
+            if (parts.Length is < 1 or > 8) throw new InvalidDataException($"第 {line} 行的 CSV 列数错误。");
             string Column(int index) => parts.Length > index ? parts[index].Trim() : "";
             int boost = Column(3) switch { "" or "1" => 1, "0" => 0, "2" => 2, _ => -1 };
             if (!Enum.TryParse<WordEffect>(Column(4) == "" ? "None" : Column(4), true, out var effect) || !Enum.IsDefined(effect))
                 throw new InvalidDataException($"第 {line} 行的词条效果无效。");
-            list.Add(new(Column(0), SplitAliases(Column(1)), Column(2), boost, effect));
+            bool fuzzy = Column(7) switch
+            {
+                "" or "0" => false, "1" => true, _ => throw new InvalidDataException($"第 {line} 行近音应为 0 或 1。")
+            };
+            list.Add(new(Column(0), SplitAliases(Column(1)), Column(2), boost, effect, Column(5), Column(6), fuzzy));
             if (list.Count > WordPack.MaxEntries) throw new InvalidDataException($"每个词库最多 {WordPack.MaxEntries} 个词条。");
         }
         return list;

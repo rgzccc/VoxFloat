@@ -90,12 +90,11 @@ internal static class PipelineChecks
         var words = new VoxFloat.Vocabulary.Lexicon(settings.Packs);
         void Emit(Transcript t)
         {
-            t = words.Apply(t);
             events.Add(t);
             publisher.Offer(t, settings, true, events.Count);
         }
         var pending = new Lazy<SpeechDecoder>(() => new SpeechDecoder(2, Emit,
-            new SpeechOptions(Hotwords: words.Hotwords)));
+            new SpeechOptions(Hotwords: words.Hotwords, Vocabulary: words)));
         var session = new LiveSession(new Source(false, ""), 2, Emit, _ => { });
         using var capture = new BufferedInput(() => publisher.SetSharing(true, session.BeginSharedSegment()), end.Cancel);
         session.Pump(capture, "cold", pending, end.Token, () => false);

@@ -21,7 +21,7 @@ public sealed class CaptionSurface : FrameworkElement
     internal string Speaker { get; set; } = "";
     internal Brush Accent { get; set; } = GlyphCache.ColorBrush("#8DFFEE");
     internal bool Compact { get; set; }
-    internal bool HasText => Scene.Phrases.Count != 0;
+    internal bool HasText => Scene.Phrases.Count != 0 || Scene.ExitingRows.Count != 0;
     internal bool PointerMoving => HasText && _tilt.Moving;
     private static readonly Brush Plate = GlyphCache.ColorBrush("#AE111526");
     private static readonly Brush NamePlate = GlyphCache.ColorBrush("#DC17213A");
@@ -48,9 +48,6 @@ public sealed class CaptionSurface : FrameworkElement
 
     internal void Feed(Transcript text, double now)
     {
-        // A card or bubble shows a single phrase. Once replaced it should never
-        // shift the nameplate or resurface after a shorter following sentence.
-        if (_style is PanelStyle && Scene.Phrases.LastOrDefault()?.Confirmed != null) Scene.Clear();
         Scene.Feed(text, now, _settings);
         Frame(now);
     }
@@ -95,7 +92,7 @@ public sealed class CaptionSurface : FrameworkElement
             if (_style.SupportsPointer && _settings.FollowMouse) width = Math.Min(width, ActualWidth * .9);
             Scene.Layout(width, em, _cache.Measure, _now, !_snapLayout && _style.InterpolatesLayout && _area == RenderSize,
                 _settings.MaxChars);
-            _cache.Trim(Scene.Phrases);
+            _cache.Trim(Scene.Phrases.Concat(Scene.ExitingRows));
             _snapLayout = false;
             _area = RenderSize;
             _revision = Scene.Revision;
@@ -120,7 +117,23 @@ public sealed class CaptionSurface : FrameworkElement
 
         dc.PushClip(new RectangleGeometry(new Rect(RenderSize)));
         dc.PushTransform(new TranslateTransform(ActualWidth / 2, baseline));
-        if (name && !plates[^1].IsEmpty)
+        foreach (var row in Scene.ExitingRows)
+        {
+            // Never let a slow launch obscure the newly readable line.
+            double fade = Math.Clamp((row.Expires - _now) / (panel == null ? .28 : .24), 0, 1);
+            if (panel != null || _settings.Backplate)
+            {
+                var rect = RestBounds(row, em, view);
+                if (!rect.IsEmpty)
+                {
+                    dc.PushOpacity(fade);
+                    dc.DrawRoundedRectangle(Plate, null, rect, em * .25, em * .25);
+                    dc.Pop();
+                }
+            }
+            DrawLetters(dc, row, em, view, fade);
+        }
+        if (name && plates.Length > 0 && !plates[^1].IsEmpty)
         {
             double top = plates[^1].Top;
             foreach (var rect in plates) if (!rect.IsEmpty) top = Math.Min(top, rect.Top);
@@ -131,13 +144,33 @@ public sealed class CaptionSurface : FrameworkElement
             var phrase = Scene.Phrases[i];
             double visibility = phrase.Visibility(_now);
             if (visibility <= .01) continue;
-            // One balloon or card per speaker. Two phrases never draw overlapping frames.
+            // An outgoing two-line sentence needs its lower row during launch.
+            // Temporarily start the live text below it, then ease back to baseline.
+            double shift = 0;
+            if (panel == null && !phrase.Raised && i > 0)
+            {
+                var previous = Scene.Phrases[i - 1];
+                if (_style.InterpolatesLayout)
+                    visibility *= Math.Clamp((_now - previous.RaisedAt - .04) / .08, 0, 1);
+                int extra = previous.Rows + phrase.Rows - 2;
+                if (extra > 0)
+                {
+                    double t = Math.Clamp((_now - previous.FallAt - .16) / .42, 0, 1);
+                    shift = Math.Min(em * 1.34 * extra, Math.Max(0, ActualHeight - baseline - em * .85))
+                        * (1 - t * t * (3 - 2 * t)) * previous.Visibility(_now);
+                }
+            }
+            // Roll the two remaining lines together while the old top line
+            // departs from its last painted position. Never re-birth the second line.
+            if (panel != null && plates[i].IsEmpty) continue;
+            double room = Math.Max(0, ActualHeight - baseline - em * (panel == null ? .85 : 1.2));
+            shift = Math.Max(shift, Math.Min(em * 1.34, room) * phrase.ScrollOffset(_now));
+            if (shift > 0) dc.PushTransform(new TranslateTransform(0, shift));
             if (panel != null)
             {
-                if (i != Scene.Phrases.Count - 1 || plates[i].IsEmpty) continue;
                 double enter = Math.Clamp((_now - phrase.Letters[0].Birth) / panel.Entrance, 0, 1);
                 double leave = Math.Clamp((_now - phrase.FallAt) / panel.Lifetime(phrase.Motion), 0, 1);
-                dc.PushOpacity(Math.Min(1, enter * 3) * (1 - leave));
+                dc.PushOpacity(visibility * Math.Min(1, enter * 3) * (1 - leave));
                 dc.PushTransform(new MatrixTransform(panel.Transform(plates[i], em, enter, leave)));
                 panel.DrawFrame(dc, plates[i], em, Speaker, Accent, dpi);
             }
@@ -147,21 +180,27 @@ public sealed class CaptionSurface : FrameworkElement
                 dc.DrawRoundedRectangle(Plate, null, plates[i], em * .25, em * .25);
                 dc.Pop();
             }
-            foreach (var c in phrase.Letters)
-            {
-                if (!c.Visible || string.IsNullOrWhiteSpace(c.Text)) continue;
-                var pose = _style.Pose(c, phrase, c.Position(_now), em, _now);
-                double alpha = pose.Alpha * visibility;
-                if (alpha <= .01) continue;
-                if (alpha < 1) dc.PushOpacity(alpha);
-                int ink = _settings.WordEffects ? WordAccents.Apply(c, phrase, _style is PulseStyle, em, _now, ref pose) : 0;
-                _cache.Draw(dc, c.Text, view.Project(pose), ink);
-                if (alpha < 1) dc.Pop();
-            }
+            DrawLetters(dc, phrase, em, view, panel == null ? visibility : 1);
             if (panel != null) { dc.Pop(); dc.Pop(); }
+            if (shift > 0) dc.Pop();
         }
         dc.Pop();
         dc.Pop();
+    }
+
+    private void DrawLetters(DrawingContext dc, Phrase phrase, double em, Camera view, double visibility)
+    {
+        foreach (var c in phrase.Letters)
+        {
+            if (!c.Visible || string.IsNullOrWhiteSpace(c.Text)) continue;
+            var pose = _style.Pose(c, phrase, c.Position(_now), em, _now);
+            double alpha = pose.Alpha * visibility;
+            if (alpha <= .01) continue;
+            if (alpha < 1) dc.PushOpacity(alpha);
+            int ink = _settings.WordEffects ? WordAccents.Apply(c, phrase, _style is PulseStyle, em, _now, ref pose) : 0;
+            _cache.Draw(dc, c.Text, view.Project(pose), ink);
+            if (alpha < 1) dc.Pop();
+        }
     }
 
     private void DrawName(DrawingContext dc, double top, double em, double dpi, Phrase phrase)

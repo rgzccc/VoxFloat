@@ -147,12 +147,12 @@
          </Grid>
          <Grid>
            <TextBlock Style="{StaticResource Label}" Text="连续时长"/>
-           <Slider x:Name="Duration" Margin="78,0,70,0" Minimum="3" Maximum="15" TickFrequency="1" SmallChange="1" LargeChange="4" ValueChanged="Changed" AutomationProperties.Name="连续时长"/>
+           <Slider x:Name="Duration" Margin="78,0,70,0" Minimum="1" Maximum="15" TickFrequency=".5" SmallChange=".5" LargeChange="2" ValueChanged="Changed" AutomationProperties.Name="连续时长" ToolTip="连续说话时的分段目标。识别到句末会提前断句，英文会等到单词结束。"/>
            <TextBlock Style="{StaticResource Value}" x:Name="DurationValue"/>
          </Grid>
        </UniformGrid>
        <Border Grid.Row="1" Style="{StaticResource Inset}">
-         <TextBlock Style="{StaticResource Note}" Text="停顿达到阈值就断句。连续说话时按时长分段。空间不足时，字幕会在达到字数上限前换行。"/>
+         <TextBlock Style="{StaticResource Note}" Text="按停顿、句末用词和时长断句。连续说到第三行时，第一行会单独退场，后两行继续显示。"/>
        </Border>
      </Grid>
      <Grid Grid.Column="2">

@@ -31,6 +31,7 @@
     </Reference>
     <Content Include="..\CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\docs\词库示例.csv" Link="词库示例.csv" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Vocabulary\Readings.txt" LogicalName="VoxFloat.Readings.txt" />
     <EmbeddedResource Include="Audio\ModelChecksums.json" LogicalName="VoxFloat.ModelChecksums.json" />
     <Content Include="..\models\bpe.vocab" Link="models\bpe.vocab" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\VoxFloat.ico;Assets\Dusk.png" />

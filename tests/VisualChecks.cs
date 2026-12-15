@@ -20,6 +20,9 @@ internal static class VisualChecks
     public static void Run()
     {
         var app = CreateTestApplication();
+        // These checks render without Application.Run(). Asynchronous button handlers
+        // still need the same UI context they get from the real WPF message loop.
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
         BoardClockChecks();
         var main = new MainWindow(snapshot: true)
         {
@@ -51,6 +54,20 @@ internal static class VisualChecks
         Save(root, "fall");
         surface.Frame(at + .68);
         Save(root, "scatter");
+        surface.Clear();
+        surface.Feed(new("你准备好了吗", false), 0);
+        surface.Frame(.85);
+        Save(root, "sentence-first");
+        surface.Feed(new("你准备好了吗？", true), 1);
+        surface.Feed(new("我们现在出发", false), 1);
+        surface.Frame(1.4);
+        Save(root, "sentence-next");
+        surface.Frame(1.87);
+        Save(root, "sentence-exit");
+        surface.Frame(3.2);
+        Save(root, "sentence-rest");
+        DemoGif.ExportSentences((FrameworkElement)main.FindName("Stage"), surface);
+        DemoGif.ExportRows((FrameworkElement)main.FindName("Stage"), surface);
         StudioChecks(main, root, surface);
         ((RadioButton)main.FindName("Classic")).IsChecked = true;
         ((RadioButton)main.FindName("SystemSound")).IsChecked = true;
@@ -75,7 +92,8 @@ internal static class VisualChecks
         board.SetPeople([new(1, "我"), new(2, "星")], 1, new HashSet<int>(), prefs, 0);
         local.Feed(new("第一句", true), 0);
         local.Feed(new("第二句", false), .1);
-        if (local.Scene.Phrases.Single().Text != "第二句" || !local.AdvanceIfDue(1) || local.AdvanceIfDue(1.1))
+        if (local.Scene.Phrases.Count != 2 || local.Scene.Phrases[0].FallAt > .1 || !local.AdvanceIfDue(1)
+            || local.Scene.Phrases.Single().Text != "第二句" || local.AdvanceIfDue(1.1))
             throw new Exception("A resting bubble should draw once after a delayed frame");
         var look = RoomLook.From(prefs);
         board.Receive(2, RoomCaption.Create(1, 1, new("临时文字", false), look), 1.2);
@@ -118,6 +136,75 @@ internal static class VisualChecks
         if (main.PreviewBoard.Lanes != 1) throw new Exception("Participants still visible");
     }
 
+    private static void ModelAndProbeChecks(MainWindow main, FrameworkElement root, string file)
+    {
+        static void Click(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        static void Wait(Task task)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            timer.Tick += (_, _) => { if (task.IsCompleted || elapsed.Elapsed.TotalSeconds > 30) frame.Continue = false; };
+            timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            timer.Stop();
+            if (!task.IsCompleted) throw new TimeoutException("UI task");
+            task.GetAwaiter().GetResult();
+        }
+        var prefs = new Preferences { Accurate = false };
+        var manager = main.ModelsPanel;
+        manager.Open(prefs);
+        void Choose(StackPanel panel, int index, string label)
+        {
+            var grid = (Grid)((Border)panel.Children[index]).Child;
+            var actions = (StackPanel)grid.Children[1];
+            Click(actions.Children.OfType<Button>().Single(b => b.Content as string == label));
+            Wait(manager.Pending);
+        }
+        Choose(manager.Models, 1, "切换");
+        if (prefs.ModelId != "zh-2025") throw new Exception("model switch");
+        Choose(manager.Models, 0, "切换");
+        Choose(manager.Extras, 0, "开启");
+        if (!prefs.KeywordDetection || prefs.ModelId != "bilingual") throw new Exception("enable KWS");
+        Click(manager.DoneButton);
+        Click(main.WordsButton);
+        var editor = main.DictionaryPanel;
+        editor.Open(prefs);
+        Click((Button)editor.Packs.Children[2]);
+        editor.EnabledBox.IsChecked = true;
+        Click(editor.EnabledBox);
+        editor.Open(prefs);
+        root.UpdateLayout();
+        var row = (ListBoxItem)editor.Rows.ItemContainerGenerator.ContainerFromIndex(0);
+        static Button EditButton(DependencyObject node)
+        {
+            var todo = new Queue<DependencyObject>();
+            todo.Enqueue(node);
+            while (todo.TryDequeue(out var next))
+            {
+                if (next is Button b && b.Content as string == "编辑") return b;
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(next); i++)
+                    todo.Enqueue(VisualTreeHelper.GetChild(next, i));
+            }
+            throw new Exception("Missing edit button");
+        }
+        Click(EditButton(row));
+        Click(editor.Pronounce);
+        Wait(editor.TryProbe(false, file));
+        if (!editor.Outcome.Text.Contains("Ciallo～")) throw new Exception(editor.Outcome.Text);
+        Save(root, "recognition");
+        Wait(editor.TryProbe(true, file));
+        if (!editor.ProfileCount.Text.Contains("1 / 5")) throw new Exception(editor.Outcome.Text);
+        Wait(editor.TryProbe(false, file));
+        if (!editor.Outcome.Text.Contains("个人录音")) throw new Exception(editor.Outcome.Text);
+        Save(root, "personal");
+        Click(editor.SaveButton);
+        if (prefs.Voices.Count != 1) throw new Exception("profile not saved");
+        Click((Button)editor.Packs.Children[1]);
+        Click(editor.FinishButton);
+        Click(main.ModelButton);
+    }
+
     private static void StudioChecks(MainWindow main, FrameworkElement root, CaptionSurface surface)
     {
         static void Require(bool valid, string message)
@@ -125,6 +212,12 @@ internal static class VisualChecks
             if (!valid) throw new InvalidOperationException("Studio: " + message);
         }
         static void Click(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Click(main.ModelButton);
+        Require(main.ModelsPanel.Models.Children.Count == 3 && main.ModelsPanel.Extras.Children.Count == 1, "model catalog");
+        Save(root, "models");
+        if (Environment.GetEnvironmentVariable("VOXFLOAT_PROBE_WAV") is { } file && File.Exists(file))
+            ModelAndProbeChecks(main, root, file);
+        Click(main.ModelsPanel.DoneButton);
         var studio = main.Studio;
         Click(main.StyleButton);
         root.UpdateLayout();
@@ -174,13 +267,29 @@ internal static class VisualChecks
         Require(studio.Beam.IsChecked == true, "multi-candidate default");
         studio.Fast.IsChecked = true;
         studio.Pause.Value = .45;
-        studio.Duration.Value = 4;
+        Require(studio.Duration.Minimum == 1 && studio.Duration.TickFrequency == .5 && studio.Duration.IsSnapToTickEnabled,
+            "short intervals");
+        studio.Duration.Value = 1.5;
+        Require(studio.DurationValue.Text == $"{1.5:0.0} s", "half seconds");
         studio.SetBusy(true);
         Require(studio.SpeechPage.Visibility == Visibility.Visible && !studio.TestExit.IsEnabled, "session mode");
         studio.SetBusy(false);
-        surface.Clear();
-        surface.Feed(new("嗯——你听见了吗？星星在跟我们说话。", false), 0);
-        surface.Frame(1);
+        Click(main.ReplayButton);
+        var lead = surface.Scene.Phrases.Single();
+        Require(lead.Confirmed == null && lead.Text == "你准备好了吗", "first demo phrase");
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        wait.Tick += (_, _) =>
+        {
+            if (surface.Scene.Phrases.LastOrDefault()?.Confirmed != null || elapsed.Elapsed.TotalSeconds > 5)
+                frame.Continue = false;
+        };
+        wait.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        wait.Stop();
+        Require(lead.Raised && lead.Text == "你准备好了吗？" && surface.Scene.Phrases[^1].Text == "我们现在出发。",
+            "speech preview does not reproduce a consecutive pair");
         Save(root, "speech");
         Click(studio.Corrections);
         var library = main.DictionaryPanel;
@@ -197,13 +306,21 @@ internal static class VisualChecks
             "effect preview");
         Save(root, "term");
         File.Copy(".work/screens/term.png", "docs/term.png", true);
+        Click(library.Pronounce);
+        library.Pinyin.Text = "nuo";
+        Click(library.SaveButton);
+        Require(library.Message.Text.Contains("拼音"), "invalid pinyin");
+        library.Pinyin.Text = "nuo wa";
+        library.Standalone.Text = "挪瓦";
+        Require(library.Practice.Visibility == Visibility.Visible, "practice page");
+        Save(root, "pronunciation");
         Click(library.SaveButton);
         Require(library.Rows.Items.Count == 8, "save term");
         Click(library.FinishButton);
         Require(main.Curtain.Visibility == Visibility.Collapsed, "close library");
         Click(studio.DoneButton);
         Click(main.SpeechButton);
-        Require(studio.Fast.IsChecked == true && studio.LineLimit.Value == 10 && studio.Duration.Value == 4
+        Require(studio.Fast.IsChecked == true && studio.LineLimit.Value == 10 && studio.Duration.Value == 1.5
             && Math.Abs(studio.Pause.Value - .45) < 1e-5, "retain recognition settings");
         studio.LineLimit.Value = 18;
         Click(studio.DoneButton);

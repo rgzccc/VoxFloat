@@ -81,9 +81,9 @@ internal sealed class VoiceContour
         }
     }
 
-    public Inflection Summary(double start)
+    public Inflection Summary(double start, double endTime = double.PositiveInfinity)
     {
-        var active = _frames.Where(f => f.Seconds >= start).ToArray();
+        var active = _frames.Where(f => f.Seconds >= start && f.Seconds < endTime).ToArray();
         if (active.Length < 8) return default;
         double floor = active.Max(f => f.Db) - 25;
         var voiced = active.Where(f => f.Db >= floor).ToArray();

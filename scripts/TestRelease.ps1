@@ -40,7 +40,7 @@ function Test-App([string]$Folder) {
     if ($build.Split('+')[0] -cne $version -or ($Commit -and $build -cne "$version+$Commit")) {
         throw "Unexpected product version $build"
     }
-    foreach ($name in 'coreclr.dll','hostfxr.dll','PresentationFramework.dll','QUICKSTART.txt','THIRD-PARTY.md','licenses\model.md','CHANGELOG.md','词库示例.csv','models\bpe.vocab') {
+    foreach ($name in 'coreclr.dll','hostfxr.dll','PresentationFramework.dll','QUICKSTART.txt','THIRD-PARTY.md','licenses\model.md','licenses\pinyin-data.txt','CHANGELOG.md','词库示例.csv','models\bpe.vocab') {
         if (!(Test-Path -LiteralPath "$Folder\$name" -PathType Leaf)) { throw "Missing $name" }
     }
     $priorTemp = $env:TEMP

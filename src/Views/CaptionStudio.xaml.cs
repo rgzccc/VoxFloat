@@ -156,9 +156,10 @@ public partial class CaptionStudio : UserControl
             "灵动 3D 和重音支持指针跟随。" : "移动鼠标，预览和桌面字幕会向指针轻轻倾斜。";
         LineLimitValue.Text = $"{_prefs.MaxChars} 字";
         PauseValue.Text = $"{_prefs.PauseSeconds:0.00} s";
-        DurationValue.Text = $"{_prefs.MaxSeconds:0} s";
-        TimingHint.Text = _busy ? "排版实时更新，识别设置与纠正词在下次开始时生效。" :
-            _prefs.Accurate ? "热词增强可提高专名的识别机会。" : "快速模式仅应用词库的显示纠正。";
+        DurationValue.Text = $"{_prefs.MaxSeconds:0.0} s";
+        TimingHint.Text = _busy ? "连续时长和每行上限实时生效。其他识别设置下次开始时生效。" :
+            _prefs.Accurate && Audio.ModelCatalog.Resolve(_prefs.ModelId).BuiltIn
+                ? "热词增强可提高专名的识别机会。" : "可用拼音、个人录音和关键词检测。";
     }
 
     private void SelectMotion(object sender, SelectionChangedEventArgs e)

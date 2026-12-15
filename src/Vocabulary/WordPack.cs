@@ -8,10 +8,12 @@ internal enum WordEffect { None, Gold, Rainbow, Punch }
 internal readonly record struct WordMark(int Start, int Length, WordEffect Effect);
 
 internal sealed record Term(string Text, string[] Aliases, string Spoken = "", int Boost = 1,
-                            WordEffect Effect = WordEffect.None)
+                            WordEffect Effect = WordEffect.None, string Pinyin = "", string Standalone = "", bool Fuzzy = false)
 {
     [JsonIgnore] public string Pronunciation => Spoken.Length == 0 ? Text : Spoken;
-    [JsonIgnore] public string AliasLabel => string.Join("、", Aliases.Prepend(Spoken).Where(a => a.Length > 0));
+    [JsonIgnore] public string AliasLabel => string.Join("、", Aliases.Prepend(Spoken).Prepend(Pinyin).Append(Standalone).Where(a => a.Length > 0));
+    internal string[] Readings => PackFile.SplitAliases(Pronunciation);
+    internal static string Combine(string first, string second) => string.Join(" | ", PackFile.SplitAliases(first + "|" + second));
     [JsonIgnore] public string EffectLabel => Effect switch
     {
         WordEffect.Gold => "高亮", WordEffect.Rainbow => "彩虹", WordEffect.Punch => "冲击", _ => "跟随样式"
@@ -22,8 +24,12 @@ internal sealed record Term(string Text, string[] Aliases, string Spoken = "", i
     {
         var combined = Aliases.Concat(additional.Aliases);
         if (additional.Spoken.Length > 0 && !additional.Spoken.Equals(Spoken, StringComparison.OrdinalIgnoreCase))
-            combined = combined.Append(additional.Spoken);
-        return this with { Aliases = combined.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
+            combined = combined.Concat(additional.Readings);
+        return this with
+        {
+            Aliases = combined.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+            Pinyin = Combine(Pinyin, additional.Pinyin), Standalone = Combine(Standalone, additional.Standalone)
+        };
     }
 }
 
@@ -31,6 +37,9 @@ internal sealed record WordPack(string Name, bool Enabled, List<Term> Entries)
 {
     public const int MaxPacks = 16, MaxEntries = 256, MaxTotal = 2048, MaxAliases = 100;
     public const string Personal = "我的词汇";
+
+    internal static readonly Term Greeting = new("Ciallo～", ["shailow"], "Ciallo | 恰咯 | 恰罗",
+        1, WordEffect.Rainbow, "qia lo | qia luo", "伽罗 | 珈罗 | 迦罗 | 加罗");
 
     public static List<WordPack> Defaults(string legacy = "")
     {
@@ -54,7 +63,7 @@ internal sealed record WordPack(string Name, bool Enabled, List<Term> Entries)
                 new("OpenAI", ["open ai"], "OPEN A I")
             ]),
             new("网络用语", false, [
-                new("Ciallo～", ["shailow"], "Ciallo", 1, WordEffect.Rainbow),
+                Greeting,
                 new("WTH", ["dow t h", "do w t h"], "W T H", 1, WordEffect.Punch),
                 new("GG", [], "G G", 0, WordEffect.Gold)
             ])
@@ -97,9 +106,17 @@ internal sealed record WordPack(string Name, bool Enabled, List<Term> Entries)
             if (entry == null || !Plain(entry.Text, 48)) throw Error("的显示词应为 1–48 个字符。");
             if (!keys.Add(entry.Text)) throw Error("的显示词重复。");
             if (entry.Boost is < 0 or > 2 || !Enum.IsDefined(entry.Effect)) throw Error("的权重或效果无效。");
-            if (entry.Spoken != "" && !Plain(entry.Spoken, 48)) throw Error("的读法无效。");
+            foreach (var field in new[] { entry.Spoken, entry.Pinyin, entry.Standalone })
+            {
+                if (field == "") continue;
+                if (!Plain(field, 304) || field.Split('|', StringSplitOptions.TrimEntries) is not { Length: <= 6 } parts
+                    || parts.Any(s => !Plain(s, 48))) throw Error("最多填 6 种读法，每种 1–48 字符，用 | 分开。");
+            }
+            foreach (string reading in PackFile.SplitAliases(entry.Pinyin))
+                if (!Audio.KeywordDetector.IsPinyin(reading))
+                    throw Error("请用空格分开至少两个拼音音节，例如 qia lo。");
             if (entry.Aliases == null || entry.Aliases.Length > MaxAliases) throw Error($"最多填写 {MaxAliases} 个别名。");
-            foreach (var source in entry.Spoken == "" ? entry.Aliases : entry.Aliases.Append(entry.Spoken))
+            foreach (var source in entry.Spoken == "" ? entry.Aliases : entry.Aliases.Concat(entry.Readings))
             {
                 if (!Plain(source, 48)) throw Error("的别名应为 1–48 个字符。");
                 if (sources.TryGetValue(source, out var owner) && entry.Text != owner)

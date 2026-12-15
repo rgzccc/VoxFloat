@@ -12,6 +12,15 @@ internal sealed class Lexicon
         public Term? Value;
     }
 
+    private readonly PinyinIndex _pinyin = new();
+    private readonly Dictionary<string, Term> _isolated = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly Dictionary<string, Term> Terms = new(StringComparer.OrdinalIgnoreCase);
+    internal IEnumerable<(string Key, string Reading, bool Pinyin)> Keywords =>
+        Terms.Values.SelectMany(t => PackFile.SplitAliases(t.Pinyin).Select(r => (t.Text, r, true)))
+        .Concat(Terms.Values.Where(t => t.Boost > 0).SelectMany(t => t.Readings
+            .Where(r => r.All(c => char.IsAsciiLetter(c) || c == ' ')).Select(r => (t.Text, r, false))))
+        .Take(64);
+
     private readonly Node _root = new();
     private readonly Dictionary<string, int> _bias = new(StringComparer.Ordinal);
     public const int MaxBoosted = 512;
@@ -35,16 +44,23 @@ internal sealed class Lexicon
             foreach (var term in pack.Entries)
             {
                 foreach (var alias in term.Aliases) Insert(alias, term);
-                if (term.Spoken.Length > 0) Insert(term.Spoken, term);
+                if (term.Spoken.Length > 0)
+                    foreach (var reading in term.Readings) Insert(reading, term);
+                foreach (var alias in PackFile.SplitAliases(term.Standalone)) _isolated.TryAdd(alias, term);
+                _pinyin.Add(term);
+                Terms.TryAdd(term.Text, term);
             }
             foreach (var term in pack.Entries)
             {
                 Insert(term.Text, term);
                 if (!accurate || term.Boost == 0) continue;
-                var spoken = term.Pronunciation.ToUpperInvariant();
-                if (_bias.ContainsKey(spoken)) continue;
-                if (_bias.Count >= MaxBoosted || !CanBoost(spoken)) { Skipped++; continue; }
-                _bias.Add(spoken, term.Boost);
+                foreach (var reading in term.Readings)
+                {
+                    var spoken = reading.ToUpperInvariant();
+                    if (_bias.ContainsKey(spoken)) continue;
+                    if (_bias.Count >= MaxBoosted || !CanBoost(spoken)) { Skipped++; continue; }
+                    _bias.Add(spoken, term.Boost);
+                }
             }
         }
     }
@@ -67,26 +83,103 @@ internal sealed class Lexicon
     private static bool InsideWord(string s, int at) => at > 0 && at < s.Length &&
         char.IsAsciiLetterOrDigit(s[at - 1]) && char.IsAsciiLetterOrDigit(s[at]);
 
-    public Transcript Apply(Transcript input)
+    internal readonly record struct SpanHit(int Start, int End, Term Term, string Reason);
+    internal static string Body(string text) => text.TrimEnd('。', '.', '!', '！', '?', '？', ',', '，', '—', ' ', '～');
+    internal static bool Protected(string text, Term term, bool isolated)
+    {
+        if (term.Standalone.Length == 0) return false;
+        string body = Body(text);
+        return PackFile.SplitAliases(term.Standalone).Any(a => (!isolated || body.Length != a.Length) &&
+            (body.Contains(a, StringComparison.OrdinalIgnoreCase) || PinyinIndex.ContainsHomophone(body, a)));
+    }
+
+    private (Term? Term, int End) Exact(string text, int start)
+    {
+        var node = _root;
+        Term? hit = null;
+        int end = start;
+        for (int j = start; j < text.Length; j++)
+        {
+            if (node.Children == null || !node.Children.TryGetValue(char.ToUpperInvariant(text[j]), out node)) break;
+            if (node.Value == null || InsideWord(text, j + 1)) continue;
+            hit = node.Value;
+            end = j + 1;
+        }
+        return (hit, end);
+    }
+
+    // Acoustic timestamps describe sounds. They may include the preceding preposition
+    // or a following syllable. Prefer an overlapping, unambiguous spelling when available.
+    internal (int Start, int End) Refine(string body, int start, int end, Term term)
+    {
+        if (start < 0 || end <= start) return (start, end);
+        int best = -1, length = 0;
+        for (int i = start; i < end; ++i)
+        {
+            if (InsideWord(body, i)) continue;
+            var match = Exact(body, i);
+            if (match.Term?.Text == term.Text && match.End - i > length)
+            {
+                best = i;
+                length = match.End - i;
+            }
+            var candidate = _pinyin.Match(body, i);
+            if (candidate.Term?.Text == term.Text && candidate.Length > length)
+            {
+                best = i;
+                length = candidate.Length;
+            }
+        }
+        return best < 0 ? (start, end) : (best, best + length);
+    }
+
+    public Transcript Apply(Transcript input, IReadOnlyList<SpanHit>? evidence = null, bool isolated = true)
     {
         string text = input.Text;
         StringBuilder? output = null;
         List<WordMark>? marks = null;
+        string? source = null;
+        string? matched = null;
         int copied = 0;
         for (int i = 0; i < text.Length; i++)
         {
             if (InsideWord(text, i)) continue;
-            var node = _root;
-            Term? hit = null;
-            int end = i;
-            for (int j = i; j < text.Length; j++)
+            var (hit, end) = Exact(text, i);
+            string reason = "读法 / 别名";
+            if (input.Final)
             {
-                if (node.Children == null || !node.Children.TryGetValue(char.ToUpperInvariant(text[j]), out node)) break;
-                if (node.Value == null || InsideWord(text, j + 1)) continue;
-                hit = node.Value;
-                end = j + 1;
+                if (i == 0 && isolated && _isolated.Count > 0 && _isolated.TryGetValue(Body(text), out var alone))
+                {
+                    hit = alone;
+                    end = Body(text).Length;
+                    reason = "独立短句";
+                }
+                if (hit == null)
+                {
+                    var match = _pinyin.Match(text, i);
+                    if (match.Term != null && !Protected(text, match.Term, isolated))
+                    {
+                        hit = match.Term;
+                        end = i + match.Length;
+                        reason = match.Source;
+                    }
+                }
+                if (evidence != null)
+                foreach (var span in evidence)
+                {
+                    if (span.Start != i || span.End <= i || span.End > text.Length) continue;
+                    if (hit != null && (hit.Text != span.Term.Text || end > span.End)) continue;
+                    hit = span.Term;
+                    end = span.End;
+                    reason = span.Reason;
+                    break;
+                }
             }
             if (hit == null) continue;
+            if (text.AsSpan(i, end - i).Equals(hit.Text, StringComparison.OrdinalIgnoreCase) && reason == "读法 / 别名")
+                reason = "原词";
+            source ??= reason;
+            matched ??= hit.Text;
             output ??= new StringBuilder(text.Length);
             output.Append(text, copied, i - copied);
             if (hit.Effect != WordEffect.None)
@@ -99,7 +192,8 @@ internal sealed class Lexicon
         }
         return output == null ? input : input with
         {
-            Text = output.Append(text.AsSpan(copied)).ToString(), Marks = marks?.ToArray()
+            Text = output.Append(text.AsSpan(copied)).ToString(), Marks = marks?.ToArray(),
+            HitReason = source, Matched = matched
         };
     }
 }

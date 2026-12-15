@@ -20,6 +20,12 @@ class Program
         SpeechChecks.Run();
         PreferenceChecks.Run();
         VocabularyChecks.Run();
+        VoiceProfileChecks.Run();
+        KeywordChecks.Run();
+        ModelCatalogChecks.Run();
+        PronunciationChecks.Run();
+        if (args.Contains("--online-models")) { ModelCatalogChecks.Online(); return 0; }
+        if (args.Contains("--pronunciation")) { PronunciationChecks.Replay(); return 0; }
         RoomChecks.Unit();
         if (args.Contains("--room-ui")) return RoomUiChecks.Run();
         if (args.Contains("--rooms"))
@@ -36,7 +42,7 @@ class Program
         var timer = Stopwatch.StartNew();
         List<Transcript> events = [];
         using var decoder = new SpeechDecoder(args.Contains("--eco") ? 1 : 2, t => events.Add(t),
-            new SpeechOptions(Accurate: !args.Contains("--fast"), MaxSeconds: args.Contains("--short") ? 3 : 6));
+            new SpeechOptions(Accurate: !args.Contains("--fast"), MaxSeconds: args.Contains("--short") ? 1 : SpeechOptions.DefaultSeconds));
         Console.WriteLine($"Load {timer.ElapsedMilliseconds}ms");
         double audio = 0;
         timer.Restart();
