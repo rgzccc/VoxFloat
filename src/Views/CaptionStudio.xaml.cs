@@ -7,6 +7,7 @@ public partial class CaptionStudio : UserControl
     private Preferences _prefs = new();
     private bool _syncing = true, _busy;
     internal event Action? Edited, Done, PreviewExit, OpenWords, PageChanged;
+    internal event Action<bool>? PreviewVolume;
     internal bool ColorPickerOpen => FirstColor.Picker.IsOpen || LastColor.Picker.IsOpen || Stroke.Picker.IsOpen;
     internal bool SpeechSelected => SpeechTab.IsChecked == true;
     private static readonly string[] StyleIds = ["classic", "floating", "pulse", "bubble", "comic"];
@@ -87,6 +88,8 @@ public partial class CaptionStudio : UserControl
         Burst.Value = p.BurstSpeed * 100;
         Gravity.Value = p.Gravity * 100;
         Follow.IsChecked = p.FollowMouse;
+        VoiceSize.IsChecked = p.VoiceSize;
+        Growth.Value = p.VoiceGrowth * 100;
     }
 
     private void LoadSpeech(Preferences p)
@@ -115,6 +118,8 @@ public partial class CaptionStudio : UserControl
         _prefs.BurstSpeed = Burst.Value / 100;
         _prefs.Gravity = Gravity.Value / 100;
         _prefs.FollowMouse = Follow.IsChecked == true;
+        _prefs.VoiceSize = VoiceSize.IsChecked == true;
+        _prefs.VoiceGrowth = Growth.Value / 100;
         _prefs.MaxChars = (int)LineLimit.Value;
         _prefs.PauseSeconds = Math.Round(Pause.Value, 2);
         _prefs.MaxSeconds = Duration.Value;
@@ -152,7 +157,13 @@ public partial class CaptionStudio : UserControl
         Follow.IsEnabled = style.SupportsPointer && !_prefs.GameMode;
         TestExit.IsEnabled = !_busy;
         TestExit.Content = _prefs.Animated ? "试播散落" : "试播退场";
-        TiltHint.Text = _prefs.GameMode ? "游戏兼容模式已暂停指针跟随。" : !style.SupportsPointer ?
+        TestVolume.IsEnabled = !_busy && _prefs.VoiceSize;
+        GrowthRow.IsEnabled = _prefs.VoiceSize;
+        GrowthRow.Opacity = _prefs.VoiceSize ? 1 : .48;
+        GrowthValue.Text = $"+{_prefs.VoiceGrowth * 100:0}%";
+        if (!_prefs.VoiceSize) VoiceMeter.Set(-60);
+        VoiceMeter.Visibility = _prefs.VoiceSize ? Visibility.Visible : Visibility.Hidden;
+        Follow.ToolTip = _prefs.GameMode ? "游戏兼容模式已暂停指针跟随。" : !style.SupportsPointer ?
             "灵动 3D 和重音支持指针跟随。" : "移动鼠标，预览和桌面字幕会向指针轻轻倾斜。";
         LineLimitValue.Text = $"{_prefs.MaxChars} 字";
         PauseValue.Text = $"{_prefs.PauseSeconds:0.00} s";
@@ -212,7 +223,15 @@ public partial class CaptionStudio : UserControl
         if (!_syncing) PageChanged?.Invoke();
     }
 
-    private void Changed(object sender, RoutedEventArgs e) => Apply();
+    private void Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncing) return;
+        Apply();
+        if (!_busy && _prefs.VoiceSize && (sender == VoiceSize || sender == Growth))
+            PreviewVolume?.Invoke(sender == VoiceSize);
+    }
+
+    private void TryVolume(object sender, RoutedEventArgs e) => PreviewVolume?.Invoke(true);
     private void Finish(object sender, RoutedEventArgs e) => Done?.Invoke();
     private void TryExit(object sender, RoutedEventArgs e) => PreviewExit?.Invoke();
     private void EditWords(object sender, RoutedEventArgs e) => OpenWords?.Invoke();

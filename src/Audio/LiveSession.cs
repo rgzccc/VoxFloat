@@ -31,8 +31,24 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
 {
     internal string? Warning { get; private set; }
     private float _peak;
+    private volatile SpeechLevel? _volume;
     private int _requestedEpoch;
     private double _nextMaxSeconds;
+    internal SpeechLevel? Volume => _volume;
+
+    // UI toggles replace the reference. Only the decoder thread writes its envelope.
+    internal void TrackVolume(bool enable)
+    {
+        if (enable) _volume ??= new SpeechLevel();
+        else _volume = null;
+    }
+
+    private void FeedCaptured(SpeechDecoder decoder, (float[] Samples, int Epoch) block)
+    {
+        _volume?.Observe(block.Samples);
+        decoder.FeedCaptured(block.Samples, block.Epoch);
+    }
+
     // Apply the latest slider value on the decoder thread without resetting the stream.
     internal void SetMaxSeconds(double seconds) => Interlocked.Exchange(ref _nextMaxSeconds, seconds);
 
@@ -132,12 +148,13 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
                     Interlocked.Add(ref bufferedSamples, -block.Samples.Length);
                     double limit = Interlocked.Exchange(ref _nextMaxSeconds, 0);
                     if (limit > 0) decoder.SetMaxSeconds(limit);
-                    decoder.FeedCaptured(block.Samples, block.Epoch);
+                    FeedCaptured(decoder, block);
                     waiting = false;
                 }
                 else
                 {
                     // Loopback can emit no events after playback stops.
+                    _volume?.Observe(silence);
                     decoder.Feed(silence);
                     waiting = true;
                 }
@@ -164,7 +181,12 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
             if (!stop.IsCancellationRequested) capture.StopRecording();
             ended.Task.Wait(TimeSpan.FromSeconds(2));
         }
-        while (blocks.TryTake(out var last)) decoder.FeedCaptured(last.Samples, last.Epoch);
-        if (!stop.IsCancellationRequested) decoder.Feed(new float[32000]);
+        while (blocks.TryTake(out var last)) FeedCaptured(decoder, last);
+        if (!stop.IsCancellationRequested)
+        {
+            // A default device change starts a new source with no inherited accent.
+            decoder.Feed(new float[32000]);
+            _volume?.Reset();
+        }
     }
 }

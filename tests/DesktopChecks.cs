@@ -49,6 +49,26 @@ internal static class DesktopChecks
         overlay.Live.Frame(birth + 1.2);
         VisualChecks.Save(overlay.Live, "overlay");
         Check(new System.IO.FileInfo(".work/screens/overlay.png").Length > 3000, "empty desktop render");
+        main.StyleButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        main.Studio.MotionTab.IsChecked = true;
+        main.Studio.VoiceSize.IsChecked = true;
+        main.Studio.VoiceSize.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        main.Studio.Growth.Value = 40;
+        demo.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        double start = overlay.Live.Scene.LastUpdate;
+        for (int i = 1; i <= 44; ++i)
+        {
+            main.PreviewBoard.Frame(start + i / 60d);
+            overlay.Board.Frame(start + i / 60d);
+        }
+        VisualChecks.Save(overlay.Live, "overlay-volume");
+        Check(PassThrough() && overlay.Live.Scene.Phrases.Single().PaintedScale.M11 > 1.34 &&
+            Math.Abs(main.Preview.VoicePower - overlay.Live.VoicePower) < .01, "volume on both surfaces");
+        main.Studio.VoiceSize.IsChecked = false;
+        main.Studio.VoiceSize.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Check(overlay.Live.VoicePower == 0 && main.Preview.VoicePower == 0, "live toggle clears both surfaces");
+        main.Studio.DoneButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Console.WriteLine("PASS: synced desktop and preview volume motion, live toggle and click-through");
         overlay.SetVisibility(false);
         Check(!overlay.IsVisible, "hide without stopping");
         overlay.SetVisibility(true);

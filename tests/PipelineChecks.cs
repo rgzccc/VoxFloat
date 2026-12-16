@@ -112,16 +112,23 @@ internal static class PipelineChecks
         var file = File.Exists(".work/voices/zh.wav") ? ".work/voices/zh.wav" : "models/test_wavs/2.wav";
         var sw = new Stopwatch();
         var events = new List<Transcript>();
-        double first = 0, paused = 0, lastFinal = 0;
+        double first = 0, paused = 0, lastFinal = 0, peak = 0;
+        SpeechLevel? meter = null;
         using var end = new CancellationTokenSource();
         void Publish(Transcript t)
         {
+            peak = Math.Max(peak, meter?.Recent ?? 0);
             if (events.Count == 0) first = sw.Elapsed.TotalSeconds;
             events.Add(t);
             if (t.Final) lastFinal = sw.Elapsed.TotalSeconds;
         }
         var pending = new Lazy<SpeechDecoder>(() => new SpeechDecoder(2, Publish));
         var session = new LiveSession(new Source(true, ""), 2, Publish, _ => sw.Start());
+        if (session.Volume != null) throw new Exception("Volume animation must be opt-in");
+        session.TrackVolume(true);
+        meter = session.Volume ?? throw new Exception("Missing voice meter");
+        session.TrackVolume(true);
+        if (session.Volume != meter) throw new Exception("Repeated enable replaced the active meter");
         using var source = new SyntheticInput(file, () =>
         {
             paused = sw.Elapsed.TotalSeconds;
@@ -132,6 +139,14 @@ internal static class PipelineChecks
         using var decoder = pending.Value;
         if (events.Count < 2 || !events.Last().Final || lastFinal <= 0 || session.Level <= 0)
             throw new Exception("Endpoint or meter failed");
+        if (peak < .05 || meter is not { Value: 0, Recent: 0 })
+            throw new Exception($"Missing speech response or loopback release: peak {peak}, tail {meter?.Recent}");
+        session.TrackVolume(false);
+        if (session.Volume != null) throw new Exception("Volume tracking did not stop");
+        session.TrackVolume(true);
+        if (session.Volume == meter || session.Volume is not { Value: 0, Recent: 0 })
+            throw new Exception("Re-enabling must begin with a fresh, quiet meter");
+        Console.WriteLine($"PASS: optional speech animation, peak {peak:F2}, paused loopback settled to zero");
         Console.WriteLine($"PASS: 48 kHz stereo through live queue, first text {first:f2}s, final {lastFinal:f2}s, sound ended at {paused:f2}s");
         Console.WriteLine(string.Join(" / ", events.Where(t => t.Final).Select(t => t.Text)));
         // An immediate stop with no trailing silence must still return the last phrase.

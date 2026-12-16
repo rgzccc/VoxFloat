@@ -119,7 +119,15 @@ internal sealed class RoomServer : IAsyncDisposable
         {
             tcp.Dispose();
             lock (_gate)
-                if (_clients.Remove(id) && !_closing) Announce();
+            {
+                if (_clients.Remove(id) && !_closing)
+                {
+                    // The host's local connection can finish before DisposeAsync takes the lock.
+                    // A roster without member 1 would make guests reconnect instead of leaving.
+                    if (id == 1) CloseRoom();
+                    else Announce();
+                }
+            }
         }
     }
 
@@ -140,13 +148,17 @@ internal sealed class RoomServer : IAsyncDisposable
         }
     }
 
+    // Called under _gate for both shutdown orders.
+    private void CloseRoom()
+    {
+        if (_closing) return;
+        _closing = true;
+        foreach (var c in _clients.Values) c.Wire.Close("closed");
+    }
+
     public async ValueTask DisposeAsync()
     {
-        lock (_gate)
-        {
-            _closing = true;
-            foreach (var c in _clients.Values) c.Wire.Close("closed");
-        }
+        lock (_gate) CloseRoom();
         _stop.Cancel();
         _listener.Stop();
         try { await _accepting.ConfigureAwait(false); }

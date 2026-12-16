@@ -31,6 +31,21 @@ internal static class DemoGif
         surface.Configure(new(), 1);
     }
 
+    public static void ExportVolume(FrameworkElement stage, CaptionSurface surface)
+    {
+        surface.Clear();
+        surface.Configure(new() { VoiceSize = true, VoiceGrowth = .40 }, 0);
+        surface.Feed(new("听，星星在说话。", false), -1);
+        Encode(stage, "volume", surface.Frame, frame =>
+        {
+            surface.PlayVolume(0);
+            frame(0, 22, true);
+            for (int i = 1; i <= 63; ++i) frame(i * .04, 4);
+            frame(2.6, 24);
+        });
+        surface.Clear();
+    }
+
     public static void ExportSentences(FrameworkElement stage, CaptionSurface surface)
     {
         surface.Clear();

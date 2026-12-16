@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>VoxFloat · OBS</title>
+<style>
+html,body,canvas { display:block; width:100%; height:100%; margin:0; overflow:hidden; background:transparent }
+canvas { object-fit:contain }
+</style>
+<canvas width="1280" height="320"></canvas>
+<script>
+"use strict";
+const canvas = document.querySelector("canvas");
+const context = canvas.getContext("2d");
+const key = location.hash.slice(1);
+let pending = null, decoding = false, epoch = 0, retry = 500;
+
+function clear() {
+  ++epoch;
+  pending = null;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+// Clear and draw together, only after decoding. Never paint an old image after a clear.
+async function render() {
+  if (decoding) return;
+  decoding = true;
+  while (pending) {
+    const frame = pending, generation = epoch;
+    pending = null;
+    try {
+      const bitmap = await createImageBitmap(frame);
+      if (epoch === generation) {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      }
+      bitmap.close();
+    } catch {
+      if (epoch === generation) clear();
+    }
+  }
+  decoding = false;
+}
+
+function connect() {
+  const socket = new WebSocket("ws://" + location.host + "/frames/" + key);
+  let timer;
+  function reconnect() {
+    socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
+    clearTimeout(timer);
+    clear();
+    socket.close();
+    setTimeout(connect, retry);
+    retry = Math.min(4000, retry * 2);
+  }
+  function watchdog() {
+    clearTimeout(timer);
+    timer = setTimeout(reconnect, 6500);
+  }
+  socket.onopen = () => { retry = 500; watchdog(); };
+  socket.onmessage = event => {
+    watchdog();
+    if (typeof event.data === "string") return;
+    if (!event.data.size) { clear(); return; }
+    pending = event.data;
+    render();
+  };
+  socket.onerror = socket.onclose = reconnect;
+  watchdog();
+}
+if (/^[a-f0-9]{32}$/.test(key)) connect();
+</script>
+</html>

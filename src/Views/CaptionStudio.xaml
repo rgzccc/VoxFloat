@@ -117,17 +117,23 @@
        </UniformGrid>
      </Grid>
      <Grid Grid.Column="2">
-       <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="68"/><RowDefinition Height="53"/><RowDefinition/></Grid.RowDefinitions>
+       <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition Height="49"/></Grid.RowDefinitions>
        <CheckBox x:Name="Effects" Content="词条与重音效果" Click="Changed" ToolTip="显示词库的高亮、彩虹波动和冲击放大"/>
-       <StackPanel Grid.Row="1">
-         <CheckBox x:Name="Follow" Content="跟随鼠标倾斜" Click="Changed"/>
-         <TextBlock Style="{StaticResource Note}" x:Name="TiltHint"/>
-       </StackPanel>
+       <CheckBox Grid.Row="1" x:Name="Follow" Content="跟随鼠标倾斜" Click="Changed" ToolTipService.ShowOnDisabled="True"/>
        <Grid Grid.Row="2">
-         <TextBlock Text="退场预览" Style="{StaticResource Heading}" FontSize="14"/>
-         <Button x:Name="TestExit" Click="TryExit" Background="#EEF0FF" Foreground="{StaticResource Accent}" Content="试播散落" Height="34" HorizontalAlignment="Right" Padding="16,0"/>
+         <CheckBox x:Name="VoiceSize" Content="字号跟随音量" Click="Changed" ToolTip="说得越响，当前字幕越大。仅跟随本机所选音源，不向房间发送音量。"/>
+         <v:LevelMeter x:Name="VoiceMeter" Margin="0,0,61,0" Width="144" Height="12" HorizontalAlignment="Right" IsHitTestVisible="False"/>
        </Grid>
-       <TextBlock Grid.Row="3" Style="{StaticResource Note}" Text="跳过等待，直接预览退场。识别确认、文字落位后才开始计时，停留时长可在主界面调整。"/>
+       <Grid Grid.Row="3" x:Name="GrowthRow" ToolTip="设置最大放大幅度。长句靠近边缘时会自动限制。">
+         <TextBlock Text="放大幅度" Style="{StaticResource Label}"/>
+         <Slider x:Name="Growth" Margin="78,0,70,0" Minimum="5" Maximum="50" TickFrequency="5" IsSnapToTickEnabled="True" SmallChange="5" LargeChange="10" ValueChanged="Changed" AutomationProperties.Name="放大幅度"/>
+         <TextBlock Style="{StaticResource Value}" x:Name="GrowthValue"/>
+       </Grid>
+       <Grid Grid.Row="4">
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <Button x:Name="TestVolume" Click="TryVolume" Background="#EEF0FF" Foreground="{StaticResource Accent}" Content="试播音量" Height="34" ToolTip="用模拟音量预览轻声和重读，不开启麦克风"/>
+         <Button Grid.Column="2" x:Name="TestExit" Click="TryExit" Background="#EEF0FF" Foreground="{StaticResource Accent}" Content="试播散落" Height="34" ToolTip="跳过停留时间，直接预览退场"/>
+       </Grid>
      </Grid>
    </Grid>
    <Grid Grid.Row="2" x:Name="SpeechPage" Visibility="Collapsed">

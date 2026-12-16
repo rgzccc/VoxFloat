@@ -25,9 +25,23 @@ internal static class PreferenceChecks
         Check(legacy.MaxSeconds == 3 && Preferences.Parse("""{"MaxSeconds":0.4}""").MaxSeconds == 1
             && Preferences.Parse("""{"MaxSeconds":6}""").MaxSeconds == 6
             && Preferences.Parse("""{"MaxSeconds":20}""").MaxSeconds == 15, "continuous speech range");
+        var endpoint = new Preferences { ObsPort = 52378 };
+        string key = endpoint.ObsKey();
+        var savedEndpoint = JsonSerializer.Serialize(endpoint);
+        var restored = Preferences.Parse(savedEndpoint);
+        Check(!savedEndpoint.Contains(key) && restored.ObsKey() == key && restored.ObsPort == 52378,
+            "stable OBS address with protected secret");
+        Check(Preferences.Parse("""{"ObsPort":-1,"ObsSecret":"corrupted"}""") is { ObsPort: 0 } bad &&
+            bad.ObsKey().Length == 32, "recover broken OBS settings");
+        Check(!legacy.VoiceSize && legacy.VoiceGrowth == .30 &&
+            Preferences.Parse("""{"VoiceGrowth":0}""").VoiceGrowth == .05 &&
+            Preferences.Parse("""{"VoiceGrowth":1}""").VoiceGrowth == .50, "volume scale opt-in and bounds");
+        p.VoiceSize = true;
+        p.VoiceGrowth = .35;
         p.MaxSeconds = 1.5;
         p.Corrections = "浮岩=浮言\ncat=猫";
         var copy = Preferences.Parse(JsonSerializer.Serialize(p));
+        Check(copy.VoiceSize && copy.VoiceGrowth == .35, "volume settings round trip");
         Check(copy.FollowMouse && copy.Corrections == p.Corrections && copy.MaxSeconds == 1.5, "settings round trip");
         Check(Preferences.Parse("{").MaxChars == new Preferences().MaxChars, "broken config");
         Check(Preferences.Parse("null").Packs.Count == 3, "null config");

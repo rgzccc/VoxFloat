@@ -24,6 +24,7 @@ internal static class VisualChecks
         // still need the same UI context they get from the real WPF message loop.
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
         BoardClockChecks();
+        VolumeChecks.Render();
         var main = new MainWindow(snapshot: true)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -68,6 +69,7 @@ internal static class VisualChecks
         Save(root, "sentence-rest");
         DemoGif.ExportSentences((FrameworkElement)main.FindName("Stage"), surface);
         DemoGif.ExportRows((FrameworkElement)main.FindName("Stage"), surface);
+        DemoGif.ExportVolume((FrameworkElement)main.FindName("Stage"), surface);
         StudioChecks(main, root, surface);
         ((RadioButton)main.FindName("Classic")).IsChecked = true;
         ((RadioButton)main.FindName("SystemSound")).IsChecked = true;
@@ -246,6 +248,32 @@ internal static class VisualChecks
         studio.Burst.Value = 120;
         studio.Gravity.Value = 75;
         Require(studio.MotionPage.Visibility == Visibility.Visible && studio.TestExit.IsEnabled, "animated controls");
+        Require(studio.VoiceSize.IsChecked == false && !studio.Growth.IsEnabled && !studio.TestVolume.IsEnabled,
+            "volume is opt-in");
+        studio.VoiceSize.IsChecked = true;
+        Click(studio.VoiceSize);
+        Require(studio.Growth.IsEnabled && studio.TestVolume.IsEnabled && studio.Growth.Value == 30 &&
+            surface.Scene.Phrases.Single().Voice?.Demo == true, "volume preview on enable");
+        studio.Growth.Value = 40;
+        Click(studio.TestVolume);
+        Require(studio.GrowthValue.Text == "+40%" && surface.Scene.Phrases.Single().Voice?.Demo == true, "volume replay");
+        double start = surface.Scene.LastUpdate + 2;
+        surface.PlayVolume(start);
+        surface.Frame(start);
+        Save(root, "volume-quiet");
+        for (int i = 1; i <= 43; ++i) surface.Frame(start + i / 60.0);
+        studio.VoiceMeter.Set(60 * surface.VoicePower - 60);
+        Save(root, "volume-settings");
+        Require(studio.VoiceMeter.TranslatePoint(new Point(studio.VoiceMeter.ActualWidth, 0), studio.VoiceSize).X <
+            studio.VoiceSize.ActualWidth - 48, "meter overlaps switch");
+        Require(surface.Scene.Phrases.Single().PaintedScale.M11 is > 1.35 and <= 1.4, "voice enlargement");
+        studio.SetBusy(true);
+        Require(!studio.TestVolume.IsEnabled && studio.Growth.IsEnabled, "live amplitude adjustment");
+        studio.SetBusy(false);
+        studio.VoiceSize.IsChecked = false;
+        Click(studio.VoiceSize);
+        Require(surface.VoicePower == 0 && !studio.Growth.IsEnabled && surface.Scene.Phrases.Single().PaintedScale.IsIdentity,
+            "disable removes zoom");
         surface.SetPointer(new Vector(-.85, .72));
         Require(surface.PointerMoving, "mouse following");
         for (int i = 0; i < 40; ++i) surface.Frame(10 + i / 60.0);

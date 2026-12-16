@@ -18,6 +18,8 @@ class Program
         SceneChecks.Run();
         StyleChecks.Run();
         SpeechChecks.Run();
+        SpeechLevelChecks.Run();
+        VolumeChecks.Run();
         PreferenceChecks.Run();
         VocabularyChecks.Run();
         VoiceProfileChecks.Run();
@@ -32,6 +34,12 @@ class Program
         {
             try { RoomChecks.Run().WaitAsync(TimeSpan.FromSeconds(50)).GetAwaiter().GetResult(); return 0; }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+        if (args.Contains("--obs") || args.Contains("--obs-demo")) return ObsChecks.Run(args.Contains("--obs-demo"));
+        if (args.Contains("--obs-server"))
+        {
+            ObsServerChecks.Run().WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
+            return 0;
         }
         if (args.Contains("--unit")) return 0;
         if (args.Contains("--terms")) { TermChecks.Run(); return 0; }

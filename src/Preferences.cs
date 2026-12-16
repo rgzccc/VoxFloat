@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using VoxFloat.Captions;
@@ -61,6 +62,27 @@ internal sealed class Preferences
     public bool SimplePeers { get; set; }
     public bool RoomRows { get; set; }
 
+    // Save only the OBS endpoint, never the permission to broadcast after a restart.
+    public int ObsPort { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObsSecret { get; set; }
+
+    internal string ObsKey()
+    {
+        if (ObsSecret is { Length: > 0 and < 4096 })
+        {
+            try
+            {
+                byte[] key = ProtectedData.Unprotect(Convert.FromBase64String(ObsSecret), null, DataProtectionScope.CurrentUser);
+                if (key.Length == 16) return Convert.ToHexStringLower(key);
+            }
+            catch (Exception error) when (error is FormatException or CryptographicException) { }
+        }
+        byte[] fresh = RandomNumberGenerator.GetBytes(16);
+        ObsSecret = Convert.ToBase64String(ProtectedData.Protect(fresh, null, DataProtectionScope.CurrentUser));
+        return Convert.ToHexStringLower(fresh);
+    }
+
     public string FillMode { get; set; } = "vertical";
     public string PrimaryColor { get; set; } = "#ED499E";
     public string SecondaryColor { get; set; } = "#36E4DC";
@@ -73,6 +95,8 @@ internal sealed class Preferences
     public double BurstSpeed { get; set; } = 1;
     public double Gravity { get; set; } = 1;
     public bool FollowMouse { get; set; }
+    public bool VoiceSize { get; set; }
+    public double VoiceGrowth { get; set; } = .30;
 
     [JsonIgnore]
     public string ActiveDevice
@@ -140,6 +164,8 @@ internal sealed class Preferences
             p.Spread = Math.Clamp(p.Spread, .3, 2);
             p.BurstSpeed = Math.Clamp(p.BurstSpeed, .3, 2);
             p.Gravity = Math.Clamp(p.Gravity, .3, 2);
+            p.VoiceGrowth = Math.Clamp(p.VoiceGrowth, .05, .50);
+            if (p.ObsPort is < 1024 or > 65535) p.ObsPort = 0;
             p.Typeface = Math.Clamp(p.Typeface, 0, 2);
             p.X = Math.Clamp(p.X, 0, 1);
             p.Y = Math.Clamp(p.Y, 0, 1);

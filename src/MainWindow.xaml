@@ -100,6 +100,12 @@
           <Button Style="{StaticResource Glass}" Click="HideCaptions" x:Name="ToggleVisibility" Visibility="Collapsed">
             <TextBlock x:Name="VisibleLabel" Text="隐藏桌面字幕"/>
           </Button>
+          <Button Style="{StaticResource Glass}" x:Name="ObsButton" Click="OpenObs" Margin="8,0,0,0" ToolTip="将透明字幕单独输出到 OBS" AutomationProperties.Name="OBS 字幕源">
+            <StackPanel Orientation="Horizontal">
+              <Path x:Name="ObsIcon" Style="{StaticResource Icon}" Width="15" Height="15" Margin="0,0,7,0" Data="M5 18 A9 9 0 0 1 5 6 M8 15 A5 5 0 0 1 8 9 M16 9 A5 5 0 0 1 16 15 M19 6 A9 9 0 0 1 19 18 M14 12 A2 2 0 1 1 13.99 12"/>
+              <TextBlock x:Name="ObsLabel" Text="OBS 输出" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
         </StackPanel>
         <Button Style="{StaticResource Glass}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,15" Click="PlaceCaptions">
           <StackPanel Orientation="Horizontal">
@@ -254,6 +260,7 @@
       </Border>
       <v:ModelPanel x:Name="ModelsPanel" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
       <v:VocabularyPanel x:Name="DictionaryPanel" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
+      <v:ObsPanel x:Name="ObsView" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
       <v:RoomPanel x:Name="RoomView" Visibility="Collapsed" MouseLeftButtonDown="BlockDismiss"/>
     </Grid>
   </Grid>

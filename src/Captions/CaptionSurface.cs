@@ -33,6 +33,11 @@ public sealed class CaptionSurface : FrameworkElement
         _settings = style;
         _style = CaptionStyle.From(style);
         if (!style.FollowMouse || style.GameMode || !_style.SupportsPointer) _tilt.Reset();
+        if (!style.VoiceSize)
+        {
+            foreach (var p in Scene.Phrases) { p.Voice = null; p.PaintedScale = Matrix.Identity; }
+            foreach (var row in Scene.ExitingRows) row.PaintedScale = Matrix.Identity;
+        }
         _snapLayout = true;
         Scene.Restyle(style, now);
         Frame(now);
@@ -44,11 +49,39 @@ public sealed class CaptionSurface : FrameworkElement
         else _tilt.Reset();
     }
 
-    internal double NextFrameAt(double now) => PointerMoving ? now : Scene.NextFrameAt(now, _style);
-
-    internal void Feed(Transcript text, double now)
+    internal double NextFrameAt(double now)
     {
+        if (PointerMoving) return now;
+        if (_settings.VoiceSize)
+            foreach (var p in Scene.Phrases) if (p.Voice?.Moving == true) return now;
+        return Scene.NextFrameAt(now, _style);
+    }
+
+    internal double VoicePower => Scene.Phrases.LastOrDefault()?.Voice?.Level ?? 0;
+
+    internal bool SetVoice(double input)
+    {
+        if (!_settings.VoiceSize || Scene.Phrases.LastOrDefault() is not { Confirmed: null } p ||
+            input == 0 && p.Voice == null) return false;
+        return (p.Voice ??= new VolumeMotion()).Listen(input);
+    }
+
+    internal void PlayVolume(double now)
+    {
+        if (!_settings.VoiceSize || Scene.Phrases.LastOrDefault() is not { } p) return;
+        p.Voice = new VolumeMotion();
+        p.Voice.Play(now);
+    }
+
+    internal void Feed(Transcript text, double now, double recent = 0)
+    {
+        var current = Scene.Phrases.LastOrDefault();
         Scene.Feed(text, now, _settings);
+        if (_settings.VoiceSize && recent > 0 && Scene.Phrases.LastOrDefault() is { } p && p != current)
+        {
+            p.Voice = new VolumeMotion();
+            p.Voice.Start(now, recent);
+        }
         Frame(now);
     }
 
@@ -73,6 +106,8 @@ public sealed class CaptionSurface : FrameworkElement
         _tilt.Advance(now - _now);
         _now = now;
         Scene.Prune(now, _style);
+        if (_settings.VoiceSize)
+            foreach (var p in Scene.Phrases) p.Voice?.Advance(now, p.Confirmed == null, now >= p.FallAt);
         if (!HasText) _tilt.Reset();
         InvalidateVisual();
     }
@@ -105,7 +140,7 @@ public sealed class CaptionSurface : FrameworkElement
         double baseline = ActualHeight * (Compact ? .58 : Preview ? .48 : .43);
         Span<Rect> plates = stackalloc Rect[Scene.Phrases.Count];
         bool name = Compact && _style is not ComicStyle && Speaker.Length > 0;
-        if (name || panel != null || _settings.Backplate || _tilt.Position != default)
+        if (_settings.VoiceSize || name || panel != null || _settings.Backplate || _tilt.Position != default)
         {
             for (int i = 0; i < plates.Length; i++)
             {
@@ -120,6 +155,7 @@ public sealed class CaptionSurface : FrameworkElement
         foreach (var row in Scene.ExitingRows)
         {
             // Never let a slow launch obscure the newly readable line.
+            if (!row.PaintedScale.IsIdentity) dc.PushTransform(new MatrixTransform(row.PaintedScale));
             double fade = Math.Clamp((row.Expires - _now) / (panel == null ? .28 : .24), 0, 1);
             if (panel != null || _settings.Backplate)
             {
@@ -132,6 +168,7 @@ public sealed class CaptionSurface : FrameworkElement
                 }
             }
             DrawLetters(dc, row, em, view, fade);
+            if (!row.PaintedScale.IsIdentity) dc.Pop();
         }
         if (name && plates.Length > 0 && !plates[^1].IsEmpty)
         {
@@ -166,6 +203,24 @@ public sealed class CaptionSurface : FrameworkElement
             double room = Math.Max(0, ActualHeight - baseline - em * (panel == null ? .85 : 1.2));
             shift = Math.Max(shift, Math.Min(em * 1.34, room) * phrase.ScrollOffset(_now));
             if (shift > 0) dc.PushTransform(new TranslateTransform(0, shift));
+            if (_now < phrase.FallAt)
+            {
+                phrase.PaintedScale = Matrix.Identity;
+                if (phrase.Voice is { Level: > 0 } voice && !plates[i].IsEmpty)
+                {
+                    var bounds = plates[i];
+                    double topLimit = name ? Math.Max(1, baseline + bounds.Top) : 1;
+                    if (panel != null)
+                    {
+                        bounds.Inflate(em * (panel is ComicStyle ? .60 : .31), 0);
+                        bounds.Union(new Point(0, bounds.Top - em * (panel is ComicStyle ? .83 : .12)));
+                        bounds.Union(new Point(0, bounds.Bottom + em * .62));
+                    }
+                    phrase.PaintedScale = VolumeMotion.Fit(bounds, RenderSize, baseline + shift,
+                        _settings.VoiceGrowth * voice.Level, topLimit);
+                }
+            }
+            if (!phrase.PaintedScale.IsIdentity) dc.PushTransform(new MatrixTransform(phrase.PaintedScale));
             if (panel != null)
             {
                 double enter = Math.Clamp((_now - phrase.Letters[0].Birth) / panel.Entrance, 0, 1);
@@ -182,6 +237,7 @@ public sealed class CaptionSurface : FrameworkElement
             }
             DrawLetters(dc, phrase, em, view, panel == null ? visibility : 1);
             if (panel != null) { dc.Pop(); dc.Pop(); }
+            if (!phrase.PaintedScale.IsIdentity) dc.Pop();
             if (shift > 0) dc.Pop();
         }
         dc.Pop();
@@ -190,14 +246,21 @@ public sealed class CaptionSurface : FrameworkElement
 
     private void DrawLetters(DrawingContext dc, Phrase phrase, double em, Camera view, double visibility)
     {
-        foreach (var c in phrase.Letters)
+        for (int index = 0; index < phrase.Letters.Count; ++index)
         {
+            var c = phrase.Letters[index];
             if (!c.Visible || string.IsNullOrWhiteSpace(c.Text)) continue;
             var pose = _style.Pose(c, phrase, c.Position(_now), em, _now);
             double alpha = pose.Alpha * visibility;
             if (alpha <= .01) continue;
             if (alpha < 1) dc.PushOpacity(alpha);
             int ink = _settings.WordEffects ? WordAccents.Apply(c, phrase, _style is PulseStyle, em, _now, ref pose) : 0;
+            if (phrase.Voice is { Moving: true } voice && _now < phrase.FallAt)
+            {
+                double progress = (double)(index - phrase.FirstLive) / Math.Max(1, phrase.Letters.Count - phrase.FirstLive - 1);
+                double lift = voice.Lift(_now, progress);
+                pose = pose with { Y = pose.Y - em * _settings.VoiceGrowth * .32 * lift };
+            }
             _cache.Draw(dc, c.Text, view.Project(pose), ink);
             if (alpha < 1) dc.Pop();
         }

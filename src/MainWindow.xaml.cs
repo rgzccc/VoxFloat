@@ -52,6 +52,7 @@ public partial class MainWindow : Window
         _prefs = snapshot ? new() : Preferences.Load();
         InitializeComponent();
         InitRoomControls();
+        InitObsControls();
         var version = App.VersionLabel;
         Channel.Text = version.Contains("-beta.") ? "BETA  " + version.Split('.').Last() : "v" + version;
         AboutVersion.Text = $"浮言 VoxFloat  ·  {version}";
@@ -91,6 +92,7 @@ public partial class MainWindow : Window
         };
         Studio.PageChanged += RefreshSample;
         Studio.PreviewExit += TryExit;
+        Studio.PreviewVolume += TryVolume;
         Studio.OpenWords += OpenWords;
         ModelsPanel.Done += HidePanel;
         ModelsPanel.Listening = () => Busy;
@@ -191,6 +193,14 @@ public partial class MainWindow : Window
         if (!Busy && !_playing && _membership == null) ExampleStill(false);
     }
 
+    private void TryVolume(bool restart)
+    {
+        if (Busy || !_prefs.VoiceSize || !restart && Preview.Scene.Phrases.LastOrDefault()?.Voice?.Demo == true) return;
+        ExampleStill(false);
+        Preview.PlayVolume(Now);
+        Wake();
+    }
+
     private void TryExit()
     {
         if (Busy) return;
@@ -217,8 +227,10 @@ public partial class MainWindow : Window
         DelayLabel.Text = $"{_prefs.Hold:0.0} s";
         ColorChip.Fill = CaptionStudio.Swatch(_prefs);
         double now = Now;
+        _session?.TrackVolume(_prefs.VoiceSize);
         Preview.Configure(_prefs, now);
         _overlay?.Live.Configure(_prefs, now);
+        Obs?.Configure(_prefs);
         if (_membership != null) ArrangeMembers();
         _overlay?.UpdateVisibility();
         if (_overlaySize != _prefs.Size)
@@ -318,7 +330,7 @@ public partial class MainWindow : Window
 
     private void Demo(bool desktop)
     {
-        if (Busy) return;
+        if (Busy || desktop && ObsOnly) return;
         if (_trial) { PlayTrial(desktop); return; }
         ClearLocal();
         _playing = true;
@@ -344,6 +356,9 @@ public partial class MainWindow : Window
         if (Studio.Visibility != Visibility.Visible || !Studio.SpeechSelected)
         {
             ShowSample(Sample(true));
+            double at = Now;
+            Preview.PlayVolume(at);
+            if (desktop) _overlay!.Live.PlayVolume(at);
             return;
         }
         // Exercise the same handoff as live recognition without sending these
@@ -388,6 +403,7 @@ public partial class MainWindow : Window
         _playing = false;
         PreviewBoard.Clear();
         _overlay?.Board.Clear();
+        Obs?.Clear();
         _overlay?.UpdateVisibility();
         _frames.Stop();
         _pointer.Stop();
@@ -436,10 +452,21 @@ public partial class MainWindow : Window
         _frames.Start();
     }
 
+    private bool DriveVoice()
+    {
+        if (_session?.Volume is not { } volume) return false;
+        double level = volume.Value;
+        bool changed = Preview.SetVoice(level);
+        if (_overlay != null) changed |= _overlay.Live.SetVoice(level);
+        return changed;
+    }
+
     private void Frame(object? sender, EventArgs args)
     {
         double now = Now;
+        DriveVoice();
         PreviewBoard.Frame(now);
+        if (_prefs.VoiceSize && !Busy) Studio.VoiceMeter.Set(60 * Preview.VoicePower - 60);
         if (_overlay is { Board.HasText: true })
         {
             _overlay.Board.Frame(now);
@@ -482,6 +509,7 @@ public partial class MainWindow : Window
     private async Task Listen()
     {
         ClearLocal();
+        Obs?.Clear();
         if (_overlay!.Positioning) _overlay.TogglePlacement();
         _stop = new CancellationTokenSource();
         SyncButtons();
@@ -503,6 +531,7 @@ public partial class MainWindow : Window
                 }), new SpeechOptions(_prefs.PauseSeconds, _prefs.MaxSeconds, _prefs.Intonation, _prefs.Accurate,
                     words.Hotwords, _prefs.ModelId, _prefs.KeywordDetection, words,
                     microphone ? LocalVoices.Active(_prefs.Packs, _prefs.Voices).ToArray() : null));
+            _session.TrackVolume(_prefs.VoiceSize);
             await _session.RunAsync(_stop.Token);
         }
         catch (Exception ex) { error = ex.Message; }
@@ -514,6 +543,10 @@ public partial class MainWindow : Window
             _publisher.StopUtterance();
             _sendTimer.Stop();
             _session = null;
+            Obs?.Clear();
+            Preview.SetVoice(0);
+            _overlay.Live.SetVoice(0);
+            Studio.VoiceMeter.Set(-60);
             _stop.Dispose();
             _stop = null;
             _level = -75;
@@ -539,8 +572,10 @@ public partial class MainWindow : Window
         var t = Now;
         _publisher.Offer(result, _prefs, microphone, t);
         _sendTimer.IsEnabled = _publisher.Pending;
-        Preview.Feed(result, t);
-        _overlay!.Live.Feed(result, t);
+        double recent = _session?.Volume?.Recent ?? 0;
+        Preview.Feed(result, t, recent);
+        _overlay!.Live.Feed(result, t, recent);
+        Obs?.Feed(result, t, recent);
         _overlay.UpdateVisibility();
         Wake();
         if (!result.Final) return;
@@ -552,6 +587,12 @@ public partial class MainWindow : Window
     private void Measure(object? sender, EventArgs e)
     {
         if (_session == null) return;
+        if (_session.Volume is { } volume)
+        {
+            Studio.VoiceMeter.Set(60 * volume.Value - 60);
+            Obs?.CheckVolume();
+            if (DriveVoice() && (!_frames.IsEnabled || _frames.Interval.TotalMilliseconds > 34)) Wake();
+        }
         _level = Math.Max(_level - 5.5, 20 * Math.Log10(Math.Max(.0001, _session.Level)));
         _level = Math.Max(-75, _level);
         Meter.Set(_level);
@@ -584,7 +625,9 @@ public partial class MainWindow : Window
         LaunchIcon.Data = Geometry.Parse(Busy ? "M0 0 H12 V12 H0 Z" : "M1 1 L13 8 L1 15 Z");
         Launch.Background = Busy ? GlyphCache.ColorBrush("#363C58") : (Brush)FindResource("Indigo");
         Device.IsEnabled = Sources.IsEnabled = RefreshButton.IsEnabled = !Busy;
-        ReplayButton.Visibility = DemoButton.Visibility = Busy ? Visibility.Collapsed : Visibility.Visible;
+        ReplayButton.Visibility = Busy ? Visibility.Collapsed : Visibility.Visible;
+        DemoButton.Visibility = Busy || ObsOnly ? Visibility.Collapsed : Visibility.Visible;
+        UpdateObs();
         ToggleVisibility.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
         VisibleLabel.Text = _overlay!.Enabled ? "隐藏桌面字幕" : "显示桌面字幕";
         UpdateRoomControls();
@@ -633,7 +676,7 @@ public partial class MainWindow : Window
     private void OpenSettings(object sender, RoutedEventArgs e) => ShowPanel(true);
     private void ShowPanel(bool settings)
     {
-        RoomView.Visibility = ModelsPanel.Visibility = Visibility.Collapsed;
+        ObsView.Visibility = RoomView.Visibility = ModelsPanel.Visibility = Visibility.Collapsed;
         DictionaryPanel.Visibility = Visibility.Collapsed;
         InfoCard.Visibility = Visibility.Visible;
         PanelTitle.Text = settings ? "偏好设置" : "本次记录";
@@ -669,7 +712,7 @@ public partial class MainWindow : Window
     private void HidePanel()
     {
         if (DictionaryPanel.Visibility == Visibility.Visible && DictionaryPanel.GoBack()) return;
-        RoomView.Visibility = ModelsPanel.Visibility = DictionaryPanel.Visibility = Visibility.Collapsed;
+        ObsView.Visibility = RoomView.Visibility = ModelsPanel.Visibility = DictionaryPanel.Visibility = Visibility.Collapsed;
         Curtain.Visibility = Visibility.Collapsed;
         Workspace.IsEnabled = true;
     }
@@ -726,6 +769,7 @@ public partial class MainWindow : Window
         _quitting = true;
         DictionaryPanel.CancelProbe();
         _stop?.Cancel();
+        await StopObs();
         await ModelsPanel.Shutdown();
         await LeaveRoom();
         if (_running != null) await _running;

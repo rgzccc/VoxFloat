@@ -149,7 +149,8 @@ internal static class RoomChecks
         var d = new ConcurrentQueue<RoomMessage>();
         again.Start(d.Enqueue);
         await VerifyLiveTraffic([host, first, second, again], [h, a, b, d]);
-        await CheckHostShutdown();
+        await CheckHostShutdown(false);
+        await CheckHostShutdown(true);
         await CheckIndependentProcess();
     }
 
@@ -217,7 +218,7 @@ internal static class RoomChecks
         Console.WriteLine($"PASS: 4 simultaneous senders at 8 Hz, {count * 12} ordered deliveries without replay or loss");
     }
 
-    private static async Task CheckHostShutdown()
+    private static async Task CheckHostShutdown(bool disconnectFirst)
     {
         var inbox = new ConcurrentQueue<RoomMessage>();
         RoomSession guest;
@@ -226,12 +227,18 @@ internal static class RoomChecks
             host.Start(_ => { });
             guest = await RoomSession.Open("访客", null, host.Invitation!, default);
             guest.Start(inbox.Enqueue);
+            if (disconnectFirst)
+            {
+                // Force the host connection to close before server disposal.
+                host.Interrupt();
+                await Until(() => inbox.Any(m => m.Kind is "closed" or "reconnecting"), "host disconnected");
+            }
         }
         await using (guest)
         {
             await Until(() => inbox.Any(m => m.Kind == "closed"), "host closed");
             Require(!guest.Connected && !inbox.Any(m => m.Kind == "reconnecting"), "graceful closure");
         }
-        Console.WriteLine("PASS: refreshed invitation, host shutdown without reconnecting");
+        Console.WriteLine($"PASS: host shutdown without reconnecting (disconnect first: {disconnectFirst})");
     }
 }

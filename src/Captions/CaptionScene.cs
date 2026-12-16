@@ -50,6 +50,8 @@ internal sealed class Phrase
     public List<Letter> Letters = [];
     public string Text = "";
     public double? Confirmed;
+    public VolumeMotion? Voice;
+    public Matrix PaintedScale = Matrix.Identity;
     public double FallAt = double.PositiveInfinity;
     public double Expires { get; private set; } = double.PositiveInfinity;
     public double LastBirth { get; private set; }
@@ -106,6 +108,7 @@ internal sealed class Phrase
         _scrollDuration = Math.Min(style.Lifetime(motion), .64);
         return new Phrase
         {
+            PaintedScale = PaintedScale,
             IsRowExit = true, Letters = frozen, Rows = 1, RaisedAt = now, FallAt = now, Motion = motion,
             Expires = now + Math.Min(style.Lifetime(motion), .68)
         };
