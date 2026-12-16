@@ -77,7 +77,7 @@ public sealed class CaptionSurface : FrameworkElement
     {
         var current = Scene.Phrases.LastOrDefault();
         Scene.Feed(text, now, _settings);
-        if (_settings.VoiceSize && recent > 0 && Scene.Phrases.LastOrDefault() is { } p && p != current)
+        if (!text.Withdrawn && _settings.VoiceSize && recent > 0 && Scene.Phrases.LastOrDefault() is { } p && p != current)
         {
             p.Voice = new VolumeMotion();
             p.Voice.Start(now, recent);

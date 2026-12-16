@@ -153,9 +153,10 @@ internal static class VisualChecks
             if (!task.IsCompleted) throw new TimeoutException("UI task");
             task.GetAwaiter().GetResult();
         }
-        var prefs = new Preferences { Accurate = false };
+        var prefs = new Preferences { Accurate = false, CloudModelId = VoxFloat.Audio.Cloud.QwenProvider.Model };
         var manager = main.ModelsPanel;
         manager.Open(prefs);
+        manager.LocalTab.IsChecked = true;
         void Choose(StackPanel panel, int index, string label)
         {
             var grid = (Grid)((Border)panel.Children[index]).Child;
@@ -164,7 +165,7 @@ internal static class VisualChecks
             Wait(manager.Pending);
         }
         Choose(manager.Models, 1, "切换");
-        if (prefs.ModelId != "zh-2025") throw new Exception("model switch");
+        if (prefs.ModelId != "zh-2025" || prefs.Cloud != null) throw new Exception("local choice stops cloud recognition");
         Choose(manager.Models, 0, "切换");
         Choose(manager.Extras, 0, "开启");
         if (!prefs.KeywordDetection || prefs.ModelId != "bilingual") throw new Exception("enable KWS");
@@ -217,6 +218,61 @@ internal static class VisualChecks
         Click(main.ModelButton);
         Require(main.ModelsPanel.Models.Children.Count == 3 && main.ModelsPanel.Extras.Children.Count == 1, "model catalog");
         Save(root, "models");
+        var models = main.ModelsPanel;
+        models.HasKey = _ => false;
+        models.CloudTab.IsChecked = true;
+        root.UpdateLayout();
+        Require(!models.ApplyMode.IsEnabled && !models.Probe.IsEnabled, "no key, no cloud");
+        Save(root, "cloud");
+        models.KeyInput.Password = "temporary-test-value";
+        Require(models.Probe.IsEnabled && !models.ApplyMode.IsEnabled, "validate before activating");
+        models.HasKey = _ => true;
+        models.LocalTab.IsChecked = true;
+        models.CloudTab.IsChecked = true;
+        Require(models.ApplyMode.IsEnabled && models.KeyInput.Password.Length == 0, "clear input on tab switch");
+        Click(models.ApplyMode);
+        Require(main.Detail.Text.Contains("千问") && main.Detail.Text.Contains("发送"), "cloud disclosure");
+        Click(main.ModelButton);
+        Require(models.CloudTab.IsChecked == true, "remember selected engine");
+        Save(root, "cloud-ready");
+        models.LocalTab.IsChecked = true;
+        Click(models.ApplyMode);
+        Require(main.Detail.Text.Contains("本地离线"), "switch back to local");
+        var live = new ModelPanel { HasKey = _ => true };
+        var settings = new Preferences();
+        var running = true;
+        List<string> switches = [];
+        live.Listening = () => running;
+        live.StopForSwitch = () =>
+        {
+            switches.Add(settings.Cloud == null ? "stop-local" : "stop-cloud");
+            running = false;
+            return Task.CompletedTask;
+        };
+        live.ResumeAfterSwitch = () =>
+        {
+            switches.Add(settings.Cloud == null ? "start-local" : "start-cloud");
+            running = true;
+        };
+        live.Open(settings);
+        live.CloudTab.IsChecked = true;
+        Click(live.ApplyMode);
+        Require(!live.KeyInput.IsEnabled && !live.ForgetKey.IsEnabled, "credential stays locked while streaming");
+        live.LocalTab.IsChecked = true;
+        Click(live.ApplyMode);
+        Require(switches.SequenceEqual(["stop-local", "start-cloud", "stop-cloud", "start-local"]),
+            "finish previous source before resuming in new mode");
+        live.Open(settings);
+        live.CloudTab.IsChecked = true;
+        live.StopForSwitch = () =>
+        {
+            running = false;
+            live.CancelResume();
+            return Task.CompletedTask;
+        };
+        Click(live.ApplyMode);
+        Require(!running && switches.Count == 4, "a second stop cancels automatic cloud resume");
+        Click(main.ModelButton);
         if (Environment.GetEnvironmentVariable("VOXFLOAT_PROBE_WAV") is { } file && File.Exists(file))
             ModelAndProbeChecks(main, root, file);
         Click(main.ModelsPanel.DoneButton);

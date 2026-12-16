@@ -206,6 +206,12 @@ internal sealed class CaptionScene
     public int Revision { get; private set; }
     public void Feed(Transcript t, double now, Preferences style)
     {
+        if (t.Withdrawn && Phrases.Count > 0 && Phrases[^1].Confirmed == null)
+        {
+            Phrases.RemoveAt(Phrases.Count - 1);
+            Revision++;
+            return;
+        }
         if (string.IsNullOrWhiteSpace(t.Text)) return;
         _settings = style;
         if (Phrases.Count == 0 || Phrases[^1].Confirmed.HasValue)

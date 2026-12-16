@@ -10,6 +10,7 @@ public partial class MainWindow
 {
     internal ObsOutput? Obs { get; private set; }
     private bool _desktopBeforeObs;
+    private int _obsEpoch;
     private bool ObsOnly => Obs != null && _overlay?.Enabled == false;
 
     private void InitObsControls()
@@ -61,6 +62,8 @@ public partial class MainWindow
             ObsView.Note("无法开启本机字幕源，请检查端口或账户权限后重试。", true);
             return;
         }
+        // Joining an active recognition must not forward earlier buffered speech.
+        _obsEpoch = _session?.BeginSharedSegment() ?? 0;
         Obs.Changed += UpdateObs;
         Obs.Failed += ObsFailed;
         _desktopBeforeObs = _overlay?.Enabled == true;

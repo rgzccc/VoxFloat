@@ -47,6 +47,12 @@ internal sealed class Preferences
     public string Corrections { get; set; } = "";
     public List<WordPack> Packs { get; set; } = WordPack.Defaults();
     public string ModelId { get; set; } = Audio.ModelCatalog.DefaultId;
+    public string CloudModelId { get; set; } = "";
+    public bool CloudTerms { get; set; }
+    public bool CloudFallback { get; set; } = true;
+
+    [JsonIgnore]
+    public Audio.Cloud.ICloudProvider? Cloud => Audio.Cloud.CloudCatalog.Find(CloudModelId);
     public bool KeywordDetection { get; set; }
     [JsonIgnore] public Dictionary<string, string[]> Voices { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -191,6 +197,7 @@ internal sealed class Preferences
                 }
             }
             p.ModelId = Audio.ModelCatalog.Resolve(p.ModelId).Id;
+            p.CloudModelId = p.Cloud?.Id ?? "";
             p.Voices = LocalVoices.Clean(p.Packs, p.Voices);
             return p;
         }

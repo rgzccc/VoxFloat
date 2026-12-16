@@ -19,7 +19,7 @@
     </Button>
    </Grid>
    <CheckBox x:Name="Enable" Content="启用浏览器源" Margin="0,16,0,0"/>
-   <TextBlock Text="仅发送本机识别的字幕，不包含音频、软件界面或房间成员的字幕。" Foreground="{StaticResource Muted}" FontSize="12"/>
+   <TextBlock Text="仅发送自己的字幕，不包含音频、软件界面或房间成员的字幕。" Foreground="{StaticResource Muted}" FontSize="12"/>
    <CheckBox x:Name="OnlyObs" Content="仅在 OBS 显示" FontSize="14" IsChecked="True" Margin="0,7,0,0" ToolTip="隐藏桌面浮窗，关闭输出后恢复原来的显示状态。"/>
    <Border Background="#F4F6FC" Padding="17,15,17,16" CornerRadius="12" Margin="0,12,0,12">
     <StackPanel>

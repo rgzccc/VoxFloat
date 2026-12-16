@@ -47,7 +47,7 @@
      </StackPanel>
      <Border Grid.Row="3" CornerRadius="11" Margin="0,9,0,7" Background="#F3F6FF" Padding="17,10">
        <StackPanel VerticalAlignment="Center">
-         <TextBlock Text="语音留在本机" FontSize="13" FontWeight="SemiBold" Foreground="#384780"/>
+         <TextBlock Text="房间不传输音频" FontSize="13" FontWeight="SemiBold" Foreground="#384780"/>
          <TextBlock Style="{StaticResource Small}" Margin="0,6,0,0"
            Text="同一局域网或互通的虚拟网络可直接连接。邀请包含房主内网地址，仅发给信任的人。&#10;进房后默认只接收，主动开启共享才会发送麦克风字幕和样式。"/>
        </StackPanel>

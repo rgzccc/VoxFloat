@@ -63,6 +63,7 @@ internal sealed class ObsOutput : IAsyncDisposable
     internal void Feed(Transcript text, double now, double recent)
     {
         _surface.Feed(text, now, recent);
+        if (text.Withdrawn) Invalidate();
         Schedule();
     }
 

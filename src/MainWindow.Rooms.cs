@@ -84,7 +84,7 @@ public partial class MainWindow
         UpdateRoomTitle();
         PauseSharing.Visibility = sharing ? Visibility.Visible : Visibility.Collapsed;
         SharingLabel.Text = Busy ? "停止共享" : "取消共享";
-        _shell?.Update(Busy, _overlay?.Enabled ?? true, sharing);
+        _shell?.Update(Busy, _overlay?.Enabled ?? true, sharing, _prefs.Cloud != null && _session?.Warning == null);
         if (RoomView.Visibility == Visibility.Visible)
             RoomView.Update(_prefs, _membership, _room?.Invitation, _hidden, sharing, Joining, Busy);
     }

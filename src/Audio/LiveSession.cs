@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
+using VoxFloat.Audio.Cloud;
 
 namespace VoxFloat.Audio;
 
@@ -27,9 +28,11 @@ internal record DeviceEntry(string Id, string Name)
     }
 }
 
-internal sealed class LiveSession(Source source, int threads, Action<Transcript> publish, Action<string> started, SpeechOptions? options = null)
+internal sealed class LiveSession(Source source, int threads, Action<Transcript> publish, Action<string> started,
+    SpeechOptions? options = null, CloudSelection? cloud = null)
 {
     internal string? Warning { get; private set; }
+    internal CloudUsage Usage { get; private set; }
     private float _peak;
     private volatile SpeechLevel? _volume;
     private int _requestedEpoch;
@@ -43,7 +46,7 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
         else _volume = null;
     }
 
-    private void FeedCaptured(SpeechDecoder decoder, (float[] Samples, int Epoch) block)
+    private void FeedCaptured(ISpeechDecoder decoder, (float[] Samples, int Epoch) block)
     {
         _volume?.Observe(block.Samples);
         decoder.FeedCaptured(block.Samples, block.Epoch);
@@ -60,7 +63,11 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
     private void Run(CancellationToken stop)
     {
         using var devices = new MMDeviceEnumerator();
-        var decoder = new Lazy<SpeechDecoder>(() => new SpeechDecoder(threads, publish, options));
+        var decoder = new Lazy<ISpeechDecoder>(() => cloud == null
+            ? new SpeechDecoder(threads, publish, options)
+            : new CloudDecoder(cloud, options ?? new(), !source.Loopback, publish, stop,
+                () => CloudCredentials.Read(cloud.Provider.CredentialId),
+                () => new SpeechDecoder(threads, publish, options)));
         try
         {
             while (!stop.IsCancellationRequested)
@@ -78,11 +85,15 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
         }
         finally
         {
-            if (decoder.IsValueCreated) decoder.Value.Dispose();
+            if (decoder.IsValueCreated)
+            {
+                decoder.Value.Dispose();
+                if (decoder.Value is CloudDecoder online) Usage = online.Usage;
+            }
         }
     }
 
-    private void Capture(MMDeviceEnumerator devices, MMDevice device, Lazy<SpeechDecoder> decoder, CancellationToken stop)
+    private void Capture(MMDeviceEnumerator devices, MMDevice device, Lazy<ISpeechDecoder> decoder, CancellationToken stop)
     {
         using WasapiCapture capture = source.Loopback
             ? new WasapiLoopbackCapture(device) : new WasapiCapture(device, false, 60);
@@ -95,7 +106,7 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
         Pump(capture, device.FriendlyName, decoder, stop, HasChanged);
     }
 
-    internal void Pump(IWaveIn capture, string label, Lazy<SpeechDecoder> pending, CancellationToken stop, Func<bool> deviceChanged)
+    internal void Pump(IWaveIn capture, string label, Lazy<ISpeechDecoder> pending, CancellationToken stop, Func<bool> deviceChanged)
     {
         // The capture callback only converts & queues. Bound latency if decoding falls behind.
         using var blocks = new BlockingCollection<(float[] Samples, int Epoch)>(800);
@@ -128,7 +139,7 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
             ended.TrySetResult();
         };
 
-        SpeechDecoder decoder;
+        ISpeechDecoder decoder;
         capture.StartRecording();
         // Start buffering immediately. Even on a cold model load the first words survive.
         // Cancellation stops the source without waiting for model initialization.
@@ -157,6 +168,11 @@ internal sealed class LiveSession(Source source, int threads, Action<Transcript>
                     _volume?.Observe(silence);
                     decoder.Feed(silence);
                     waiting = true;
+                }
+                if (decoder.Warning != Warning)
+                {
+                    Warning = decoder.Warning;
+                    started(label);
                 }
                 if (stop.IsCancellationRequested) break;
                 if (Volatile.Read(ref failure) is { } error)

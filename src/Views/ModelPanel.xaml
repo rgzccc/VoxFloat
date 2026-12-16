@@ -4,19 +4,78 @@
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="243"/><RowDefinition Height="38"/>
     <RowDefinition Height="80"/><RowDefinition/></Grid.RowDefinitions>
-   <StackPanel>
-    <TextBlock Text="识别模型" FontSize="21" FontWeight="Bold"/>
-    <TextBlock Margin="0,6,0,0" Text="一次运行一个主模型。首次下载需要联网，之后可在本机离线使用。" FontSize="13" Foreground="{StaticResource Muted}"/>
+   <Grid>
+    <StackPanel>
+     <TextBlock Text="识别模型" FontSize="21" FontWeight="Bold"/>
+     <TextBlock x:Name="CurrentEngine" Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource Muted}"/>
+    </StackPanel>
+    <Border Style="{StaticResource SegmentBox}" Width="220" Height="41" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,0,0">
+     <UniformGrid Columns="2">
+      <RadioButton x:Name="LocalTab" Content="本地离线" GroupName="models" Checked="TabChanged"/>
+      <RadioButton x:Name="CloudTab" Content="云端识别" GroupName="models" Checked="TabChanged"/>
+     </UniformGrid>
+    </Border>
+   </Grid>
+   <Grid x:Name="LocalPage" Grid.Row="1" Grid.RowSpan="3">
+    <Grid.RowDefinitions><RowDefinition Height="243"/><RowDefinition Height="38"/><RowDefinition/></Grid.RowDefinitions>
+    <StackPanel x:Name="Models"/>
+    <TextBlock Text="可选增强" Grid.Row="1" Style="{StaticResource Label}"/>
+    <StackPanel Grid.Row="2" x:Name="Extras"/>
+   </Grid>
+   <StackPanel x:Name="CloudPage" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed">
+    <Border Background="#F2F4FF" CornerRadius="12" Padding="17,15">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition/><ColumnDefinition Width="216"/></Grid.ColumnDefinitions>
+      <Border Background="White" Height="38" Width="38" CornerRadius="11" HorizontalAlignment="Left">
+       <Path Style="{StaticResource Icon}" Stroke="{StaticResource Accent}" Width="22" Height="22"
+          Data="M6 18 A5 5 0 0 1 5 8 A7 7 0 0 1 18 8 A5 5 0 0 1 18 18 M9 16 V13 M12 19 V10 M15 16 V13"/>
+      </Border>
+      <StackPanel Grid.Column="1">
+       <TextBlock x:Name="Location" FontWeight="SemiBold" FontSize="15"/>
+       <TextBlock x:Name="UsageNote" Text="实时转写  ·  按用量计费" Foreground="{StaticResource Muted}" Margin="0,4,0,0" FontSize="12"/>
+      </StackPanel>
+      <ComboBox Grid.Column="2" x:Name="Provider" DisplayMemberPath="Name" SelectionChanged="SelectProvider" AutomationProperties.Name="云端识别模型"/>
+     </Grid>
+    </Border>
+    <Grid Height="40" Margin="0,10,0,0">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock Text="API Key" FontWeight="SemiBold" FontSize="14"/>
+      <TextBlock x:Name="KeyState" Margin="12,0,0,0" Foreground="{StaticResource Accent}" FontSize="12" VerticalAlignment="Center"/>
+     </StackPanel>
+     <Button x:Name="ForgetKey" Content="移除密钥" HorizontalAlignment="Right" Click="Forget"/>
+    </Grid>
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="128"/></Grid.ColumnDefinitions>
+     <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Height="41">
+      <Grid Margin="12,0">
+       <PasswordBox x:Name="KeyInput" BorderThickness="0" Background="Transparent" MaxLength="1024" FontSize="15" VerticalContentAlignment="Center"
+         PasswordChanged="KeyChanged" AutomationProperties.Name="云服务 API Key" InputMethod.IsInputMethodEnabled="False"/>
+       <TextBlock x:Name="KeyHint" Foreground="{StaticResource Muted}" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="13"/>
+      </Grid>
+     </Border>
+     <Button Grid.Column="1" x:Name="Probe" Margin="10,0,0,0" Height="41" Style="{StaticResource SoftButton}" Click="CheckKey"
+      ToolTip="使用 0.1 秒静音测试连接，可能产生少量费用。不会开启麦克风。"/>
+    </Grid>
+    <TextBlock FontSize="12" Foreground="{StaticResource Muted}" Margin="0,7,0,14" Text="仅保存到当前用户的 Windows 凭据管理器。测试只发送 0.1 秒静音。"/>
+    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+     <StackPanel>
+      <CheckBox x:Name="SendTerms" Content="向云端提供已启用的热词" Click="CloudSettingsChanged" ToolTip="仅发送设为标准或加强的显示词，最多 512 个。不发送别名、拼音或个人发音。"/>
+      <CheckBox x:Name="Fallback" Content="云端不可用时切回本地" Click="CloudSettingsChanged" ToolTip="本次识别改用本地模型，下次开始时再尝试云端。"/>
+     </StackPanel>
+    </Border>
+    <Border Background="#F6F8FC" CornerRadius="10" Padding="14,10" Margin="0,9,0,0">
+     <TextBlock x:Name="CloudNotice" TextWrapping="Wrap" FontSize="13" LineHeight="21" Foreground="#485778"/>
+    </Border>
    </StackPanel>
-   <StackPanel x:Name="Models" Grid.Row="1"/>
-   <TextBlock Text="可选增强" Grid.Row="2" Style="{StaticResource Label}"/>
-   <StackPanel Grid.Row="3" x:Name="Extras"/>
    <Grid Grid.Row="4" Margin="0,8,0,0">
-    <StackPanel VerticalAlignment="Center" Margin="0,0,108,0">
+    <StackPanel VerticalAlignment="Center" Margin="0,0,252,0">
      <TextBlock x:Name="Hint" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" MaxHeight="37" TextTrimming="CharacterEllipsis"/>
      <ProgressBar x:Name="Bar" Height="4" Margin="0,7,0,0" Visibility="Collapsed" Minimum="0" Maximum="1" BorderThickness="0" Foreground="{StaticResource Accent}"/>
     </StackPanel>
-    <Button x:Name="DoneButton" Content="完成" Width="86" Style="{StaticResource PrimaryButton}" Click="Close" HorizontalAlignment="Right"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+     <Button x:Name="DoneButton" Content="完成" MinWidth="80" Style="{StaticResource PrimaryButton}" Click="Close"/>
+     <Button x:Name="ApplyMode" Content="使用云端" Style="{StaticResource PrimaryButton}" Click="UseEngine" Margin="9,0,0,0"/>
+    </StackPanel>
    </Grid>
   </Grid>
  </Border>

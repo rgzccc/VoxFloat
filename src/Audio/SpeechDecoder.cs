@@ -13,9 +13,19 @@ internal readonly record struct Transcript(string Text, bool Final, WordMark[]? 
     internal string? HitReason { get; init; }
     internal string? Matched { get; init; }
     internal int CaptureEpoch { get; init; }
+    internal bool Withdrawn { get; init; }
 }
 
-internal sealed class SpeechDecoder : IDisposable
+internal interface ISpeechDecoder : IDisposable
+{
+    string? Warning { get; }
+    void SetMaxSeconds(double seconds);
+    void FeedCaptured(float[] samples, int epoch);
+    void Feed(float[] samples);
+    void Finish();
+}
+
+internal sealed class SpeechDecoder : ISpeechDecoder
 {
     private readonly OnlineRecognizer _recognizer;
     private OnlineStream _stream;
@@ -26,7 +36,7 @@ internal sealed class SpeechDecoder : IDisposable
 
     private readonly PronunciationSession? _words;
     public static bool Installed => ModelCatalog.Default.Installed;
-    internal string? Warning { get; }
+    public string? Warning { get; }
     internal int KeywordsLoaded => _words?.Loaded ?? 0;
     internal string ModelId { get; }
 
@@ -87,9 +97,9 @@ internal sealed class SpeechDecoder : IDisposable
         return new OnlineRecognizer(config);
     }
 
-    internal void SetMaxSeconds(double seconds) => _captions.SetMaxSeconds(seconds);
+    public void SetMaxSeconds(double seconds) => _captions.SetMaxSeconds(seconds);
 
-    internal void FeedCaptured(float[] samples, int epoch)
+    public void FeedCaptured(float[] samples, int epoch)
     {
         if (epoch != _captureEpoch)
         {

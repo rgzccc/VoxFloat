@@ -67,6 +67,8 @@ internal static class RoomChecks
         var terms = new Lexicon(WordPack.Defaults(), false);
         publisher.Offer(terms.Apply(new("git hub", true) { CaptureEpoch = 2 }), Local, true, 3.3);
         Require(sent.Count == 5 && sent[^1].Text == "GitHub", "consent and correction preserve capture provenance");
+        publisher.Offer(new("继续共享", true) { CaptureEpoch = 3 }, Local, true, 3.4);
+        Require(sent.Count == 6 && sent[^1].Text == "继续共享", "enabling OBS does not revoke existing consent");
         Console.WriteLine("PASS: room privacy, schema ranges, Unicode boundaries, sender revisions, opt-in, pacing and stop");
     }
 

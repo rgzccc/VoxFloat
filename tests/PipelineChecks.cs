@@ -93,7 +93,7 @@ internal static class PipelineChecks
             events.Add(t);
             publisher.Offer(t, settings, true, events.Count);
         }
-        var pending = new Lazy<SpeechDecoder>(() => new SpeechDecoder(2, Emit,
+        var pending = new Lazy<ISpeechDecoder>(() => new SpeechDecoder(2, Emit,
             new SpeechOptions(Hotwords: words.Hotwords, Vocabulary: words)));
         var session = new LiveSession(new Source(false, ""), 2, Emit, _ => { });
         using var capture = new BufferedInput(() => publisher.SetSharing(true, session.BeginSharedSegment()), end.Cancel);
@@ -122,7 +122,7 @@ internal static class PipelineChecks
             events.Add(t);
             if (t.Final) lastFinal = sw.Elapsed.TotalSeconds;
         }
-        var pending = new Lazy<SpeechDecoder>(() => new SpeechDecoder(2, Publish));
+        var pending = new Lazy<ISpeechDecoder>(() => new SpeechDecoder(2, Publish));
         var session = new LiveSession(new Source(true, ""), 2, Publish, _ => sw.Start());
         if (session.Volume != null) throw new Exception("Volume animation must be opt-in");
         session.TrackVolume(true);

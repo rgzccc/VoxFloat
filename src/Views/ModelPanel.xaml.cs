@@ -11,22 +11,32 @@ public partial class ModelPanel : UserControl
     internal Task Pending => _operation ?? Task.CompletedTask;
     internal event Action? Edited, Done;
     internal Func<bool> Listening { get; set; } = () => false;
-    internal bool Working => _pending != null;
+    internal bool Working => _pending != null || _testing != null || _transition;
     internal bool Switching => Working && _cancel == null;
 
-    public ModelPanel() => InitializeComponent();
+    public ModelPanel()
+    {
+        InitializeComponent();
+        Provider.ItemsSource = Audio.Cloud.CloudCatalog.Providers;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) ClearEntry(); };
+    }
 
     internal void Open(Preferences prefs)
     {
         _prefs = prefs;
+        if (_transition) return;
+        Provider.SelectedItem = prefs.Cloud ?? Audio.Cloud.CloudCatalog.Providers[0];
+        SendTerms.IsChecked = prefs.CloudTerms;
+        Fallback.IsChecked = prefs.CloudFallback;
+        (prefs.Cloud != null ? CloudTab : LocalTab).IsChecked = true;
         Render();
-        if (!Working) Message(Listening() ? "请先停止识别再切换模型或移除下载。" :
-            "内置中英模型支持多候选热词增强。专用模型仍支持拼音纠正、个人录音和关键词检测。");
+        if (!Working) ShowHint();
     }
 
     internal async Task Shutdown()
     {
         _cancel?.Cancel();
+        ClearEntry();
         if (_operation != null) await _operation;
     }
 
@@ -45,7 +55,8 @@ public partial class ModelPanel : UserControl
         Extras.Children.Clear();
         foreach (var pack in ModelCatalog.Speech) Models.Children.Add(Row(pack, false));
         Extras.Children.Add(Row(ModelCatalog.Kws, true));
-        Bar.Visibility = Working ? Visibility.Visible : Visibility.Collapsed;
+        Bar.Visibility = _pending != null ? Visibility.Visible : Visibility.Collapsed;
+        RenderMode();
     }
 
     private Border Row(ModelPack pack, bool extra)
@@ -88,7 +99,7 @@ public partial class ModelPanel : UserControl
             bool enabled = !locked && !Working;
             if (!pack.BuiltIn && !active) Add("移除", () => Remove(pack), enabled);
             if (extra && active) Add("已开启 · 关闭", () => { _prefs.KeywordDetection = false; Changed("已关闭关键词检测。"); }, enabled, true);
-            else if (active) actions.Children.Add(new TextBlock { Text = "✓  使用中", FontWeight = FontWeights.SemiBold,
+            else if (active) actions.Children.Add(new TextBlock { Text = _prefs.Cloud == null ? "✓  使用中" : "✓  已选", FontWeight = FontWeights.SemiBold,
                 Foreground = (Brush)FindResource("Accent"), Margin = new(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center });
             else Add(extra ? "开启" : "切换", () => _operation = SelectPack(pack, extra), enabled, true);
         }
@@ -114,8 +125,12 @@ public partial class ModelPanel : UserControl
             await Task.Run(pack.Verify);
             if (Listening()) { Message("请先停止识别。"); return; }
             if (extra) _prefs.KeywordDetection = true;
-            else _prefs.ModelId = pack.Id;
-            Changed($"已选择「{pack.Name}」，下次开始识别时生效。");
+            else
+            {
+                _prefs.ModelId = pack.Id;
+                _prefs.CloudModelId = "";
+            }
+            Changed(extra ? "已开启本地关键词检测。" : $"已切换到本地模型「{pack.Name}」。");
         }
         catch (Exception ex) { Message("校验失败，请移除后重新下载。 " + ex.Message, true); }
         finally { _pending = null; Bar.IsIndeterminate = false; Render(); }

@@ -35,12 +35,13 @@ internal sealed class ShellControls : IDisposable
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) restore(); };
     }
 
-    public void Update(bool running, bool visible, bool sharing = false)
+    public void Update(bool running, bool visible, bool sharing = false, bool cloud = false)
     {
         _sharing.Visible = sharing;
-        _toggle.Text = running ? "停止识别" : "开始识别";
+        _toggle.Text = running ? "停止识别" : cloud ? "开始云端识别" : "开始识别";
         _hide.Text = visible ? "隐藏桌面字幕" : "显示桌面字幕";
-        _icon.Text = sharing ? "浮言 · 已开启房间共享" : running ? "浮言 · 正在识别" : "浮言 · 已停止";
+        string state = running ? (cloud ? "云端识别 · 上传音频中" : "本地识别中") : (cloud ? "云端识别已选" : "已停止");
+        _icon.Text = "浮言 · " + state + (sharing ? " · 已开启房间共享" : "");
     }
 
     public void Hint(string info)

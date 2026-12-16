@@ -54,7 +54,7 @@ public partial class RoomPanel : UserControl
         Notice.Margin = new Thickness(0, 0, _active || pending ? 125 : 222, 0);
         Share.IsChecked = sharing;
         Share.IsEnabled = !preferences.SystemAudio && !pending;
-        ConsentNote.Text = preferences.SystemAudio ? "系统声音始终留在本机，切到麦克风后可开启共享。" :
+        ConsentNote.Text = preferences.SystemAudio ? "系统声音不在房间共享，切到麦克风后可开启共享。" :
             !sharing ? "目前只接收。开启后，成员可看到实时文字和样式。" :
             busy ? "正在共享。隐藏浮窗或收起到托盘不会停止发送。" : "等待开始麦克风识别，停止识别会自动关掉共享。";
         ConsentNote.Foreground = (Brush)FindResource(sharing ? "Accent" : "Muted");

@@ -10,6 +10,7 @@ class Program
     static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        if (args is ["--qwen-live"]) return QwenLiveChecks.Run();
         if (args is ["--room-peer"])
         {
             try { return RoomChecks.RunPeer().WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult(); }
@@ -21,6 +22,11 @@ class Program
         SpeechLevelChecks.Run();
         VolumeChecks.Run();
         PreferenceChecks.Run();
+        CloudCredentialChecks.Run();
+        CloudCaptionChecks.Run();
+        QwenProtocolChecks.Run();
+        CloudDecoderChecks.Run();
+        if (args.Contains("--cloud-credentials")) { CloudCredentialChecks.RoundTrip(); return 0; }
         VocabularyChecks.Run();
         VoiceProfileChecks.Run();
         KeywordChecks.Run();

@@ -25,6 +25,15 @@ internal static class PreferenceChecks
         Check(legacy.MaxSeconds == 3 && Preferences.Parse("""{"MaxSeconds":0.4}""").MaxSeconds == 1
             && Preferences.Parse("""{"MaxSeconds":6}""").MaxSeconds == 6
             && Preferences.Parse("""{"MaxSeconds":20}""").MaxSeconds == 15, "continuous speech range");
+        Check(legacy.Cloud == null && !legacy.CloudTerms && legacy.CloudFallback, "offline defaults on upgrade");
+        var provider = VoxFloat.Audio.Cloud.CloudCatalog.Providers[0];
+        var selected = new Preferences { CloudModelId = provider.Id, CloudTerms = true, CloudFallback = false };
+        var settings = JsonSerializer.Serialize(selected);
+        var cloud = Preferences.Parse(settings);
+        Check(cloud.Cloud == provider && cloud.CloudTerms && !cloud.CloudFallback &&
+            !settings.Contains(provider.CredentialId) && !settings.Contains("ApiKey") &&
+            Preferences.Parse("""{"CloudModelId":"https://example.invalid/"}""").Cloud == null,
+            "registered cloud model only, no credential in preferences");
         var endpoint = new Preferences { ObsPort = 52378 };
         string key = endpoint.ObsKey();
         var savedEndpoint = JsonSerializer.Serialize(endpoint);

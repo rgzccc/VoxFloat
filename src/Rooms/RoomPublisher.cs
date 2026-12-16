@@ -14,6 +14,7 @@ internal sealed class RoomPublisher(Action<RoomCaption> send)
     private RoomLook? _look;
     internal bool Sharing { get; private set; }
     internal bool Pending => _pending != null;
+    internal bool SharedDraft => Sharing && _look != null;
 
     internal void SetSharing(bool enabled, int epoch = 0)
     {
@@ -36,7 +37,8 @@ internal sealed class RoomPublisher(Action<RoomCaption> send)
     internal void Offer(Transcript transcript, Preferences preferences, bool microphone, double now)
     {
         _open = !transcript.Final;
-        if (!microphone || !Sharing || _skip || transcript.CaptureEpoch != _sharedEpoch)
+        // A later epoch can also be opened by OBS, without changing room consent.
+        if (!microphone || !Sharing || _skip || transcript.CaptureEpoch < _sharedEpoch)
         {
             _skip = _open;
             _pending = null;

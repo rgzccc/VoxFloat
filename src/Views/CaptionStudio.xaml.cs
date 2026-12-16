@@ -168,7 +168,12 @@ public partial class CaptionStudio : UserControl
         LineLimitValue.Text = $"{_prefs.MaxChars} 字";
         PauseValue.Text = $"{_prefs.PauseSeconds:0.00} s";
         DurationValue.Text = $"{_prefs.MaxSeconds:0.0} s";
+        bool local = _prefs.Cloud == null;
+        Beam.IsEnabled = Fast.IsEnabled = Intonation.IsEnabled = local;
+        IntonationNote.Text = local ? "结合音高、音量、时长和用词判断语气。\n例如「嗯——」「真的吗？！」。"
+            : "云端自动预测标点。识别模式和语气标点仅用于本地模型。";
         TimingHint.Text = _busy ? "连续时长和每行上限实时生效。其他识别设置下次开始时生效。" :
+            !local ? (_prefs.CloudTerms ? "云端热词已开启，录音模板留在本机。" : "云端热词已关闭，仍在本机纠正文字。") :
             _prefs.Accurate && Audio.ModelCatalog.Resolve(_prefs.ModelId).BuiltIn
                 ? "热词增强可提高专名的识别机会。" : "可用拼音、个人录音和关键词检测。";
     }

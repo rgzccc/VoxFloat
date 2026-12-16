@@ -173,7 +173,7 @@
          </Border>
        </Grid>
        <CheckBox Grid.Row="1" x:Name="Intonation" Content="语气标点   ·   实验" Click="Changed"/>
-       <TextBlock Grid.Row="2" Style="{StaticResource Note}" Text="结合音高、音量、时长和用词判断语气。&#10;例如「嗯——」「真的吗？！」。"/>
+       <TextBlock x:Name="IntonationNote" Grid.Row="2" Style="{StaticResource Note}"/>
        <Grid Grid.Row="3">
          <TextBlock x:Name="TimingHint" Style="{StaticResource Note}" VerticalAlignment="Center" MaxWidth="239" HorizontalAlignment="Left"/>
          <Button Content="管理词库" x:Name="Corrections" Click="EditWords" Background="#EEF0FF" Foreground="{StaticResource Accent}" Height="34" HorizontalAlignment="Right" Padding="16,0"/>

@@ -41,7 +41,7 @@
           <Button x:Name="PauseSharing" Visibility="Collapsed" Foreground="#B54156" Margin="6,0,0,0" Background="#FFF0F3" Click="StopSharing" ToolTip="点击停止向房间发送字幕">
             <TextBlock x:Name="SharingLabel" Text="停止共享"/>
           </Button>
-          <Button x:Name="ModelButton" ToolTip="下载或切换离线模型" Click="ManageModels" Padding="10,7" Foreground="{StaticResource Ink}">
+          <Button x:Name="ModelButton" ToolTip="切换本地与云端识别，管理模型和密钥" Click="ManageModels" Padding="10,7" Foreground="{StaticResource Ink}">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource Icon}" Data="M2 7 L12 2 L22 7 L12 12 Z M2 12 L12 17 L22 12 M2 17 L12 22 L22 17" Margin="0,0,7,0"/>
               <TextBlock Text="模型"/>
@@ -228,7 +228,7 @@
             </Button>
           </Grid>
           <StackPanel x:Name="Options">
-            <CheckBox x:Name="Saver" Content="节能模式 · 30 帧 / 单线程识别" Click="OptionChanged" ToolTip="帧率立即生效，线程数在下次开始识别时生效"/>
+            <CheckBox x:Name="Saver" Content="节能模式 · 30 帧 / 本地单线程" Click="OptionChanged" ToolTip="帧率立即生效，线程数在下次开始本地识别时生效"/>
             <CheckBox x:Name="ToTray" Content="关闭窗口时最小化到托盘" Click="OptionChanged"/>
             <CheckBox x:Name="GameMode" Content="游戏兼容模式" Click="OptionChanged"/>
             <TextBlock Text="暂停鼠标跟随与全局快捷键，保留桌面字幕。" Foreground="{StaticResource Muted}" FontSize="12"/>
@@ -241,7 +241,7 @@
                   <TextBlock x:Name="AboutVersion" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
                   <Button Content="更新日志  ↗" Foreground="{StaticResource Accent}" Padding="6,4" HorizontalAlignment="Right" Click="OpenChangelog"/>
                 </Grid>
-                <TextBlock Text="Windows x64   ·   Zipformer 流式识别   ·   CPU&#10;音频仅在本机处理，不保存录音。" Foreground="#586581" FontSize="12" LineHeight="21" Margin="0,4,0,0"/>
+                <TextBlock Text="默认本地识别 · 不保存录音&#10;云端模式会向所选服务发送音频。" Foreground="#586581" FontSize="12" LineHeight="21" Margin="0,4,0,0"/>
               </StackPanel>
             </Border>
           </StackPanel>

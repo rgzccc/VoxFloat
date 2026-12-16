@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using VoxFloat.Views;
 using VoxFloat.Audio;
+using VoxFloat.Audio.Cloud;
 using VoxFloat.Captions;
 using VoxFloat.Desktop;
 using VoxFloat.Vocabulary;
@@ -22,7 +23,9 @@ public partial class MainWindow : Window
         };
     }
     private ModelPack SelectedModel => ModelCatalog.Resolve(_prefs.ModelId);
-    private string ReadyText => SelectedModel.Name + "   ·   本地离线识别";
+    private string ReadyText => _prefs.Cloud is { } provider
+        ? $"{provider.Name}   ·   开始后将{(_prefs.SystemAudio ? "系统声音" : "麦克风音频")}发送至{provider.Location}"
+        : SelectedModel.Name + "   ·   本地离线识别";
     private readonly Preferences _prefs;
     private readonly OverlayWindow? _overlay;
     private ShellControls? _shell;
@@ -96,10 +99,22 @@ public partial class MainWindow : Window
         Studio.OpenWords += OpenWords;
         ModelsPanel.Done += HidePanel;
         ModelsPanel.Listening = () => Busy;
+        ModelsPanel.StopForSwitch = async () =>
+        {
+            if (!Busy) return;
+            if (_stop!.IsCancellationRequested) ModelsPanel.CancelResume();
+            else StopListening();
+            if (_running != null) await _running;
+        };
+        ModelsPanel.ResumeAfterSwitch = () =>
+        {
+            if (!_quitting && !Busy) _running = Listen();
+        };
         ModelsPanel.Edited += () =>
         {
             ScheduleSave();
             Studio.SetBusy(Busy);
+            UpdateRoomControls();
             if (!Busy) IdleStatus();
         };
         DictionaryPanel.Listening = () => Busy;
@@ -490,16 +505,22 @@ public partial class MainWindow : Window
     }
 
     private void StartStop(object sender, RoutedEventArgs e) => Toggle();
+    private void StopListening()
+    {
+        _stop!.Cancel();
+        StudioStop.IsEnabled = Launch.IsEnabled = false;
+        Status("正在收尾", "处理最后一句字幕…");
+    }
+
     private void Toggle()
     {
+        ModelsPanel.CancelResume();
         if (_quitting || DictionaryPanel.Probing || (!Busy && (ModelsPanel.Switching || ModelsPanel.IsVisible))) return;
         if (Busy)
         {
-            _stop!.Cancel();
-            StudioStop.IsEnabled = Launch.IsEnabled = false;
-            Status("正在收尾", "处理最后一句字幕…");
+            StopListening();
         }
-        else if (!SpeechDecoder.Installed && !SelectedModel.Installed)
+        else if (_prefs.Cloud == null && !SpeechDecoder.Installed && !SelectedModel.Installed)
         {
             Status("缺少识别模型", "请将完整的 models 文件夹放到 VoxFloat.exe 旁。", true);
         }
@@ -510,14 +531,17 @@ public partial class MainWindow : Window
     {
         ClearLocal();
         Obs?.Clear();
+        _obsEpoch = 0;
         if (_overlay!.Positioning) _overlay.TogglePlacement();
         _stop = new CancellationTokenSource();
         SyncButtons();
-        Status("正在连接音频设备", SelectedModel.Name + "   ·   本地处理，请稍候");
+        var cloud = _prefs.Cloud is { } provider
+            ? new CloudSelection(provider, _prefs.CloudTerms, _prefs.CloudFallback) : null;
+        Status(cloud == null ? "正在连接音频设备" : "正在连接云端识别", ReadyText);
         string? error = null;
         try
         {
-            var words = new Lexicon(_prefs.Packs, _prefs.Accurate && SelectedModel.BuiltIn);
+            var words = new Lexicon(_prefs.Packs, _prefs.Accurate && SelectedModel.BuiltIn && SelectedModel.Installed);
             bool microphone = !_prefs.SystemAudio;
             _session = new LiveSession(new(!microphone, _prefs.ActiveDevice), _prefs.Saver ? 1 : 2,
                 t => Dispatcher.InvokeAsync(() => Receive(t, microphone)),
@@ -527,13 +551,15 @@ public partial class MainWindow : Window
                     _deviceName = name;
                     _levels.Start();
                     LiveStatus();
-                    _shell?.Hint("识别已开始 · " + name);
+                    UpdateRoomControls();
+                    _shell?.Hint(_session?.Warning ?? (cloud == null ? "识别已开始 · " + name : $"云端识别 · {cloud.Provider.Name} · {name}"));
                 }), new SpeechOptions(_prefs.PauseSeconds, _prefs.MaxSeconds, _prefs.Intonation, _prefs.Accurate,
                     words.Hotwords, _prefs.ModelId, _prefs.KeywordDetection, words,
-                    microphone ? LocalVoices.Active(_prefs.Packs, _prefs.Voices).ToArray() : null));
+                    microphone ? LocalVoices.Active(_prefs.Packs, _prefs.Voices).ToArray() : null), cloud);
             _session.TrackVolume(_prefs.VoiceSize);
             await _session.RunAsync(_stop.Token);
         }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception ex) { error = ex.Message; }
         finally
         {
@@ -542,6 +568,8 @@ public partial class MainWindow : Window
             _publisher.SetSharing(false);
             _publisher.StopUtterance();
             _sendTimer.Stop();
+            if (cloud != null && _session is { Usage.Samples: > 0 })
+                ModelsPanel.LastUsage = (cloud.Provider.Id, _session.Usage);
             _session = null;
             Obs?.Clear();
             Preview.SetVoice(0);
@@ -570,15 +598,20 @@ public partial class MainWindow : Window
     {
         if (_quitting) return;
         var t = Now;
-        _publisher.Offer(result, _prefs, microphone, t);
+        if (result.Withdrawn)
+        {
+            if (_publisher.SharedDraft) _room?.Clear();
+            _publisher.StopUtterance();
+        }
+        else _publisher.Offer(result, _prefs, microphone, t);
         _sendTimer.IsEnabled = _publisher.Pending;
         double recent = _session?.Volume?.Recent ?? 0;
         Preview.Feed(result, t, recent);
         _overlay!.Live.Feed(result, t, recent);
-        Obs?.Feed(result, t, recent);
+        if (result.CaptureEpoch >= _obsEpoch) Obs?.Feed(result, t, recent);
         _overlay.UpdateVisibility();
         Wake();
-        if (!result.Final) return;
+        if (!result.Final || result.Withdrawn) return;
         _lines.Enqueue(result.Text);
         if (_lines.Count > 100) _lines.Dequeue();
         if (HistoryPanel.IsVisible && LogText.SelectionLength == 0) FillHistory();
@@ -601,12 +634,18 @@ public partial class MainWindow : Window
 
     private void IdleStatus()
     {
-        if (!SelectedModel.Installed && !SpeechDecoder.Installed) Status("缺少识别模型", "请检查应用旁的 models 文件夹。", true);
+        if (_prefs.Cloud != null) Status(_overlay?.Enabled == false ? "云端就绪 · 桌面字幕已隐藏" : "云端识别已选", ReadyText);
+        else if (!SelectedModel.Installed && !SpeechDecoder.Installed) Status("缺少识别模型", "请检查应用旁的 models 文件夹。", true);
         else if (!SelectedModel.Installed) Status("所选模型缺失", "将使用内置模型，请前往「模型」重新下载。", true);
         else Status(_overlay?.Enabled == false ? "准备就绪 · 桌面字幕已隐藏" : "准备就绪", ReadyText);
     }
-    private void LiveStatus() => Status(_overlay!.Enabled ? "正在识别" : "正在识别 · 桌面字幕已隐藏",
-        _session?.Warning ?? (SelectedModel.Name + "   ·   " + _deviceName));
+    private void LiveStatus()
+    {
+        bool uploading = _prefs.Cloud != null && _session?.Warning == null;
+        string title = uploading ? "正在云端识别 · 音频上传中" : "正在识别";
+        if (!_overlay!.Enabled) title += " · 桌面字幕已隐藏";
+        Status(title, _session?.Warning ?? ((_prefs.Cloud?.Name ?? SelectedModel.Name) + "   ·   " + _deviceName));
+    }
     private void Status(string title, string detail, bool error = false)
     {
         StateLabel.Text = title;
