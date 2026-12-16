@@ -17,7 +17,10 @@ function Get-ReleaseData([string]$Uri) {
     Invoke-RestMethod -Headers $headers -Uri $Uri -TimeoutSec 60 -MaximumRetryCount 2
 }
 $repo = Get-ReleaseData $api
-if ($repo.full_name -ne 'rgzccc/VoxFloat' -or !$repo.private) { throw 'Expected the private VoxFloat repository' }
+# Pin both the repository identity and its intended visibility before creating a public release.
+if ($repo.id -ne 1496470274 -or $repo.full_name -cne 'rgzccc/VoxFloat' -or $repo.visibility -cne 'public') {
+    throw 'Unexpected VoxFloat repository or visibility'
+}
 $head = Get-ReleaseData "$api/commits/$Tag"
 if ($head.sha -ne $Commit) { throw 'Remote tag changed' }
 $dir = (Resolve-Path -LiteralPath $Directory).Path

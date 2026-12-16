@@ -76,6 +76,8 @@ function Test-InstalledFiles {
 
 New-Item -ItemType Directory -Path $work | Out-Null
 [IO.Compression.ZipFile]::ExtractToDirectory("$dir\$zip", $portable)
+if (Get-ChildItem -LiteralPath $portable -Force | Where-Object Name -cne 'VoxFloat') { throw 'Unexpected ZIP root entry' }
+& "$PSScriptRoot\TestPayload.ps1" -Directory "$portable\VoxFloat"
 Test-App "$portable\VoxFloat"
 if (!$Install) { return }
 if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $startMenu)) { throw 'Use a clean Windows account to avoid changing an existing installation.' }

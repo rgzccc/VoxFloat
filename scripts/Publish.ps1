@@ -48,11 +48,7 @@ foreach ($framework in $config.includedFrameworks) {
 foreach ($name in 'VoxFloat.exe','CHANGELOG.md','hostfxr.dll','coreclr.dll','PresentationFramework.dll','sherpa-onnx-c-api.dll','onnxruntime.dll') {
     if (!(Test-Path -LiteralPath "$payload\$name" -PathType Leaf)) { throw "Missing $name" }
 }
-$modelHashes = Get-Content -LiteralPath "$root\src\Audio\ModelChecksums.json" -Raw | ConvertFrom-Json -AsHashtable
-foreach ($file in $modelHashes.Keys) {
-    if ((Get-FileHash "$payload\models\$file").Hash -ne $modelHashes[$file]) { throw "Incomplete model: $file" }
-}
-if (Get-ChildItem $payload -File -Recurse -Include '*.pdb','*.wav','settings*.json','*.key','*.pfx') { throw 'Unexpected private or debug files' }
+& "$PSScriptRoot\TestPayload.ps1" -Directory $payload
 $setup = "$dir\$prefix-Setup-x64.exe"
 $zip = "$dir\$prefix-Portable-x64.zip"
 & $compiler /Q "/DAppVersion=$version" "/DFileVersion=$fileVersion" "/DOutputDir=$dir" "/DPayload=$payload" "$root\packaging\VoxFloat.iss"

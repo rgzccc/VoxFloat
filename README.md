@@ -1,8 +1,8 @@
 # 浮言 VoxFloat
 
-**Windows 实时桌面字幕 · 0.3.0-beta.1 候选版**
+**Windows 实时桌面字幕 · 0.3.0-beta.1**
 
-[下载上一版 Windows Beta · 0.2.0-beta.1](https://github.com/rgzccc/VoxFloat/releases/tag/v0.2.0-beta.1) · [更新日志](CHANGELOG.md) · [发布流程](docs/release.md)
+[下载 Windows Beta · 0.3.0-beta.1](https://github.com/rgzccc/VoxFloat/releases/tag/v0.3.0-beta.1) · [更新日志](CHANGELOG.md) · [发布流程](docs/release.md)
 
 浮言把麦克风或电脑里正在播放的语音转成悬浮字幕。支持普通话、英语和中英混说。默认使用本机 CPU 离线识别，也可以在「模型」里启用阿里云千问实时识别。你可以用它给视频补字幕，也可以在直播时显示自己说的话。当前版本只做语音转文字，不做跨语言翻译。
 
@@ -29,7 +29,7 @@
 
 ## 快速开始
 
-下面的文件名对应本地候选版。已发布的 0.2 版只包含经典和灵动 3D，尚无多人房间和模块化词库。
+在[发布页](https://github.com/rgzccc/VoxFloat/releases/tag/v0.3.0-beta.1)选择安装版或便携版。两者默认离线可用，启用千问识别时需要自行配置 API Key。
 
 | 你手上的文件 | 如何运行 |
 | --- | --- |
@@ -179,7 +179,7 @@
 
 准备 Windows x64、[PowerShell 7.2+][powershell]、[.NET 10 SDK（x64）][dotnet]，并确认能运行 `curl.exe` 和 `tar.exe`。首次获取模型和还原 NuGet 包需要网络。
 
-使用本版源码，进入含 `VoxFloat.slnx` 的目录。下列命令针对 0.3 候选版，旧版本请查看[对应标签的说明](https://github.com/rgzccc/VoxFloat/tree/v0.2.0-beta.1)。
+使用[本版源码](https://github.com/rgzccc/VoxFloat/tree/v0.3.0-beta.1)，进入含 `VoxFloat.slnx` 的目录。旧版本请查看[对应标签的说明](https://github.com/rgzccc/VoxFloat/tree/v0.2.0-beta.1)。
 
 ```powershell
 .\scripts\GetModel.ps1

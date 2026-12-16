@@ -29,6 +29,8 @@ $out = Join-Path $PWD ("dist\trial-" + [guid]::NewGuid().ToString('N'))
 
 使用干净的测试账号执行 `-Install`。测试先核对 SHA256SUMS.txt，再在中文目录解压便携版，使用实际 EXE 和模型转写中英混合 WAV，并检查字幕像素。它不会启动录音。传入 `-Install` 后还会在当前用户范围安装到随机测试目录，检查卸载注册、开始菜单、逐个文件哈希，再覆盖安装、重新转写和卸载，核对原有偏好文件摘要。已安装或开始菜单存在同名组时会停止安装测试。覆盖安装测试使用同一版本，不等同于真实跨版本升级。测试目录位于 `.work/beta-check-*`，其中的日志便于定位失败。
 
+打包前和解压后都会运行 [TestPayload.ps1](../scripts/TestPayload.ps1)，按清单核对文件、离线模型哈希并扫描常见密钥格式。检查不读取 Windows 凭据，不输出命中内容。遇到异常请检查输入目录及构建来源，使用新目录重新打包。发布与自检均无需配置云端 API Key。
+
 单独诊断可从 PowerShell 调用 `VoxFloat.exe --self-test "WAV 绝对路径"` 并等待进程退出。0 表示成功，10 为窗口初始化，11 为读取音频，12 为原生库、示例词库、热词或模型，13 为转写结果，14 为单人绘制，15 为四人绘制。脚本使用中文临时目录并检查没有遗留热词文件。自检不连接房间，不采集真实音源。
 
 主程序和检查程序共用 `src/app.manifest` 中的 UTF-8 进程设置。热词通过 UTF-8 内存缓冲区传入原生识别器。用各自的 EXE 做中文路径验收，直接用 `dotnet` 启动 DLL 的宿主可能采用不同的代码页。
@@ -44,7 +46,7 @@ git tag -a $tag -m "VoxFloat $tag Windows x64" HEAD
 git push origin "refs/tags/$tag"
 ```
 
-推送匹配标签会触发 [Windows Beta 工作流](../.github/workflows/windows-beta.yml)。托管的 Windows 环境执行构建、测试、打包和安装验证。最后一步使用短期 GitHub 令牌创建草稿，并上传 Setup、Portable 和 SHA256SUMS.txt。每个附件的大小和服务端 SHA-256 都匹配时才公开为仓库内的 Pre-release。仓库可见性保持不变。自动生成的源码压缩包不含模型。
+推送匹配标签会触发 [Windows Beta 工作流](../.github/workflows/windows-beta.yml)。托管的 Windows 环境执行构建、测试、打包和安装验证。最后一步核对仓库 ID、全名及公开可见性，使用短期 GitHub 令牌创建草稿，并上传 Setup、Portable 和 SHA256SUMS.txt。每个附件的大小和服务端 SHA-256 都匹配时才公开为仓库内的 Pre-release。自动生成的源码压缩包不含模型。
 
 如果上传中断，先检查 Actions、标签提交、草稿 ID 与已上传附件。重试前确认没有同名草稿或已发布版本。对已发布成品的修改使用新 Beta 号。不要将个人令牌、外部签名密钥或本机配置写入仓库。
 
